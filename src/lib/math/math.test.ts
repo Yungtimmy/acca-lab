@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { priceAcca, naiveHitRate } from "./acca";
 import { consensusProbabilities, deriveDoubleChance, devigMultiplicative, exchangeMidOdds } from "./devig";
 import { Decimal } from "./decimal";
-import { edgePoints, formatNgn, formatOdds, formatPct, formatPoints, formatSignedNgn } from "./format";
+import { edgePoints, formatNgn, formatOdds, formatPct, formatPoints, formatSignedNgn, formatWholeNairaInput, wholeNairaDigits } from "./format";
 import { kellyFraction, suggestedStake } from "./kelly";
 import { payout, profit, timesIn } from "./money";
 import { impliedProbability, parseOdds, toAmerican, toFractional } from "./odds";
@@ -218,6 +218,21 @@ describe("same-match legs", () => {
     expect(ticket.legCount).toBe(2);
     expect(formatOdds(ticket.combinedOdds!)).toBe(formatOdds(new Decimal("1.25").mul("1.08")));
     expect(ticket.modelHitRate!.toFixed(6)).toBe(new Decimal("0.80").mul("0.941").toFixed(6));
+  });
+});
+
+describe("whole naira", () => {
+  it("drops kobo on the way into an input and never prints a decimal", () => {
+    expect(wholeNairaDigits("5000.75")).toBe("5000");
+    expect(wholeNairaDigits("₦1,349.40")).toBe("1349");
+    expect(formatWholeNairaInput("5000.75")).toBe("5,000");
+    expect(formatWholeNairaInput("50000")).toBe("50,000");
+    for (const value of ["0.4", "1.5", "20.5", "1348.4", "20227.6", "5000"]) {
+      expect(formatNgn(value)).not.toContain(".");
+      expect(formatSignedNgn(value)).not.toContain(".");
+    }
+    expect(formatNgn("1.5")).toBe("₦2");
+    expect(formatNgn("20.5")).toBe("₦20");
   });
 });
 

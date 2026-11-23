@@ -15,7 +15,7 @@ export function proxy(request: NextRequest) {
 
   const signedIn = readSession(request.cookies.get(SESSION_COOKIE)?.value, process.env.APP_SESSION_SECRET);
   if (pathname === "/login") {
-    return signedIn ? NextResponse.redirect(new URL("/board", request.url)) : NextResponse.next();
+    return signedIn ? NextResponse.redirect(new URL("/", request.url)) : NextResponse.next();
   }
   if (signedIn) return NextResponse.next();
 

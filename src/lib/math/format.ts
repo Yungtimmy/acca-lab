@@ -23,6 +23,18 @@ export function formatAmountInput(value: string): string {
   return fraction !== undefined ? `${grouped}.${fraction}` : grouped;
 }
 
+/** Digits in front of any decimal point. Naira entry does not keep kobo. */
+export function wholeNairaDigits(value: string): string {
+  const whole = value.replace(/,/g, "").trim().split(".")[0] ?? "";
+  return whole.replace(/[^\d]/g, "").replace(/^0+(?=\d)/, "");
+}
+
+export function formatWholeNairaInput(value: string): string {
+  const digits = wholeNairaDigits(value);
+  if (!digits) return "";
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
 export function formatNgn(amount: Decimal | string): string {
   const rounded = D(amount).toDecimalPlaces(0, Decimal.ROUND_HALF_EVEN);
   const negative = rounded.isNeg();

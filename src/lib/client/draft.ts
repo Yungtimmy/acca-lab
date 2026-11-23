@@ -3,6 +3,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 import type { BoardLeg, BookName } from "@/lib/data/types";
 import { EXAMPLE_INITIAL_SLIP } from "@/lib/data/example";
+import { priceAcca, type AccaTicket } from "@/lib/math/acca";
 import type { KellySplit } from "@/lib/math/kelly";
 
 export type SlipDraft = {
@@ -86,4 +87,16 @@ export function resolvedChance(leg: BoardLeg, draft: SlipDraft): { p: string | n
     return { p: draft.chances[leg.id], label: "Manual override", manual: true };
   }
   return { p: leg.sharpP, label: leg.sharpLabel, manual: false };
+}
+
+export function priceDraft(legs: BoardLeg[], draft: SlipDraft): AccaTicket {
+  return priceAcca(
+    legs.map((leg) => ({
+      id: leg.id,
+      fixtureId: leg.fixtureId,
+      odds: resolvedPrice(leg, draft),
+      modelP: resolvedChance(leg, draft).p,
+    })),
+    Object.entries(draft.combined).map(([fixtureId, value]) => ({ fixtureId, odds: value.odds, modelP: value.p })),
+  );
 }

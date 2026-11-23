@@ -2,7 +2,7 @@
 
 Private, single-user football accumulator lab. It compares a de-vigged Pinnacle and Betfair chance with the decimal price you type from SportyBet, Bet9ja, or another book, then shows the ticket hit rate, expected return, and a fractional Kelly stake. It does not take bets, mint booking codes, or promise a result.
 
-The screen is the Betting Algo design: warm paper, monospace figures, green for an edge, red for a loss, amber for example data.
+The screen is the v3 Betting Algo design: a dark matchday theme, IBM Plex Sans, Plex Sans Condensed, and Plex Mono, a paper slip, green when the model is past break-even, red when it is short, and an example-data note only while example data is on screen.
 
 ## What v1 does
 
