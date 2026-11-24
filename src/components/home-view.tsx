@@ -8,11 +8,11 @@ import { lagosDate, lagosDayLabel } from "@/lib/data/time";
 import { formatNgn, formatOdds, formatSignedNgn } from "@/lib/math/format";
 import { profit } from "@/lib/math/money";
 import { recordStats } from "@/lib/stats";
-import { homeBlurb, lagosHeading, positiveEdgeLegs, sharpMatchCount } from "@/lib/ui/present";
+import { EMPTY_SLIPS, homeBlurb, lagosHeading, positiveEdgeLegs, sharpMatchCount } from "@/lib/ui/present";
 import { Icon } from "./icon";
 import { PaperTicket } from "./paper-ticket";
 
-export function HomeView({ board, slips }: { board: BoardPayload; slips: LogSlip[] }) {
+export function HomeView({ board, slips, note = null }: { board: BoardPayload; slips: LogSlip[]; note?: string | null }) {
   const router = useRouter();
   const { draft, update } = useSlipDraft(board.bankroll, board.example);
   const today = lagosDate(new Date());
@@ -29,7 +29,7 @@ export function HomeView({ board, slips }: { board: BoardPayload; slips: LogSlip
   const ticket = priceDraft(shown, draft);
   const stats = recordStats(slips);
   const recent = slips.slice(0, 3);
-  const matches = sharpMatchCount(board.legs, today);
+  const matches = sharpMatchCount(board.legs);
 
   function openBuilder() {
     if (draft.legIds.length === 0 && recommended.length > 0) {
@@ -113,9 +113,13 @@ export function HomeView({ board, slips }: { board: BoardPayload; slips: LogSlip
           </small>
         </h2>
         <div className="card">
-          {recent.length === 0 ? (
+          {note ? (
             <div className="row">
-              <span className="dim">No slips logged yet.</span>
+              <span className="dim">{note}</span>
+            </div>
+          ) : recent.length === 0 ? (
+            <div className="row">
+              <span className="dim">{EMPTY_SLIPS}</span>
             </div>
           ) : (
             recent.map((slip) => (

@@ -18,7 +18,7 @@ export function footballStatus(short: string): "scheduled" | "live" | "finished"
 
 export function fixtureWindow(now = new Date()): { from: string; to: string } {
   const today = lagosDate(now);
-  return { from: today, to: shiftDate(today, 1) };
+  return { from: today, to: shiftDate(today, 6) };
 }
 
 export async function fetchLeagueFixtures(

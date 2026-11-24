@@ -249,6 +249,31 @@ function lineGroups(books: OddsBookmaker[], market: string): Array<{ probs: Map<
   return groups;
 }
 
+/** Event list. The Odds API v4 docs say this endpoint does not count against the quota. */
+export function eventsUrl(sportKey: string, apiKey: string): string {
+  const url = new URL(`https://api.the-odds-api.com/v4/sports/${sportKey}/events`);
+  url.searchParams.set("apiKey", apiKey);
+  url.searchParams.set("dateFormat", "iso");
+  return url.toString();
+}
+
+export async function fetchEvents(
+  url: string,
+  fetchImpl: typeof fetch,
+  sleep: (ms: number) => Promise<void>,
+): Promise<Array<{ commence_time: string }> | null> {
+  try {
+    const result = await fetchWithSingleBackoff(url, undefined, fetchImpl, sleep);
+    if (!result.response.ok) return null;
+    const body = (await result.response.json()) as Array<{ commence_time?: string }>;
+    if (!Array.isArray(body)) return null;
+    return body.filter((event): event is { commence_time: string } => typeof event.commence_time === "string");
+  } catch (error) {
+    console.error("events list failed", error);
+    return null;
+  }
+}
+
 export function oddsUrl(sportKey: string, apiKey: string, markets: string): string {
   const url = new URL(`https://api.the-odds-api.com/v4/sports/${sportKey}/odds`);
   url.searchParams.set("apiKey", apiKey);

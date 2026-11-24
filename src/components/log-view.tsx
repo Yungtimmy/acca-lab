@@ -6,10 +6,11 @@ import { rememberSlip, useLogRows } from "@/lib/client/log-store";
 import { BOOKS, type LogSlip } from "@/lib/data/types";
 import { lagosDayLabel } from "@/lib/data/time";
 import { formatNgn, formatOdds, formatPoints, formatSignedNgn, formatWholeNairaInput, wholeNairaDigits } from "@/lib/math/format";
+import { EMPTY_SLIPS } from "@/lib/ui/present";
 import { profit } from "@/lib/math/money";
 import { recordStats } from "@/lib/stats";
 
-export function LogView({ slips, example }: { slips: LogSlip[]; example: boolean }) {
+export function LogView({ slips, example, note = null }: { slips: LogSlip[]; example: boolean; note?: string | null }) {
   const router = useRouter();
   const rows = useLogRows(slips);
   const [filter, setFilter] = useState<"all" | "won" | "lost" | "pending">("all");
@@ -100,7 +101,7 @@ export function LogView({ slips, example }: { slips: LogSlip[]; example: boolean
         <div className="stat">
           <small>Return on stakes</small>
           <b className={stats.roi && stats.roi.gt(0) ? "pos" : stats.roi && stats.roi.lt(0) ? "neg" : ""}>
-            {stats.roi ? `${formatPoints(stats.roi.mul(100))}%` : "—"}
+            {slips.length === 0 ? "0%" : stats.roi ? `${formatPoints(stats.roi.mul(100))}%` : "—"}
           </b>
         </div>
         <div className="stat">
@@ -129,6 +130,16 @@ export function LogView({ slips, example }: { slips: LogSlip[]; example: boolean
           ))}
         </div>
         <div className="card">
+          {note ? (
+            <div className="row">
+              <span className="dim">{note}</span>
+            </div>
+          ) : null}
+          {!open && visible.length === 0 && !note ? (
+            <div className="row">
+              <span className="dim">{EMPTY_SLIPS}</span>
+            </div>
+          ) : null}
           {open ? (
             <div className="log-form">
               <div className="fields">

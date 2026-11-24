@@ -4,35 +4,41 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { priceDraft, resolvedChance, resolvedPrice, useSlipDraft } from "@/lib/client/draft";
+import { LEAGUES } from "@/lib/data/leagues";
 import { BOOKS, MARKET_LABEL, type BoardLeg, type BoardPayload } from "@/lib/data/types";
-import { lagosDate, lagosTime, shiftDate } from "@/lib/data/time";
+import { lagosDate, lagosTime } from "@/lib/data/time";
 import { Decimal } from "@/lib/math/decimal";
 import { edgePoints, formatOdds, formatPct, formatPoints } from "@/lib/math/format";
-import { BOARD_CHIPS, EMPTY_LIVE_BOARD, apiCallsLine, boardRows, groupByLeague, teamCode, type BoardChip } from "@/lib/ui/present";
+import { BOARD_CHIPS, apiCallsLine, boardEmptyMessage, boardRows, dayTabs, groupByLeague, successClock, teamCode, type BoardChip } from "@/lib/ui/present";
 import { Icon } from "./icon";
 
 export function BoardView({ data }: { data: BoardPayload }) {
   const router = useRouter();
   const { draft, update } = useSlipDraft(data.bankroll, data.example);
-  const [day, setDay] = useState<"today" | "tomorrow">("today");
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
+  const [league, setLeague] = useState("all");
   const [chip, setChip] = useState<BoardChip>("all");
   const [query, setQuery] = useState("");
   const [minSharp, setMinSharp] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [chanceFor, setChanceFor] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(data.message);
   const [refreshing, setRefreshing] = useState(false);
 
-  const today = lagosDate(new Date());
-  const dayKey = day === "today" ? today : shiftDate(today, 1);
-  const liveEmpty = !data.example && data.legs.length === 0;
+  const tabs = useMemo(() => dayTabs(data.legs.map((leg) => leg.kickoff)), [data.legs]);
+  const dayKey = pickedDay && tabs.some((tab) => tab.key === pickedDay) ? pickedDay : (tabs[0]?.key ?? lagosDate(new Date()));
+  const pullSucceeded = !data.example && Boolean(successClock(data.credits.updatedLabel));
+  const leagueNames = useMemo(() => {
+    const present = new Set(data.legs.map((leg) => leg.league));
+    return LEAGUES.map((item) => item.name).filter((name) => present.has(name));
+  }, [data.legs]);
 
   const rows = useMemo(
     () =>
       boardRows(data.legs, {
         dayKey,
         chip,
+        league,
         query,
         minSharp,
         chanceOf: (leg) => resolvedChance(leg, draft).p,
@@ -43,7 +49,7 @@ export function BoardView({ data }: { data: BoardPayload }) {
           return edgePoints(chance, price);
         },
       }),
-    [data.legs, dayKey, chip, query, minSharp, draft],
+    [data.legs, dayKey, chip, league, query, minSharp, draft],
   );
   const groups = groupByLeague(rows);
   const slipLegs = draft.legIds.map((id) => data.legs.find((leg) => leg.id === id)).filter((leg): leg is BoardLeg => Boolean(leg));
@@ -52,8 +58,7 @@ export function BoardView({ data }: { data: BoardPayload }) {
   async function refresh() {
     setRefreshing(true);
     const response = await fetch("/api/refresh", { method: "POST" });
-    const body = (await response.json()) as { message?: string; noop?: boolean };
-    setNote(body.message ?? null);
+    const body = (await response.json()) as { noop?: boolean };
     setRefreshing(false);
     if (!body.noop) router.refresh();
   }
@@ -65,11 +70,17 @@ export function BoardView({ data }: { data: BoardPayload }) {
     }));
   }
 
-  const emptyCopy = liveEmpty
-    ? EMPTY_LIVE_BOARD
-    : query || chip !== "all" || minSharp
-      ? "Nothing matches these filters."
-      : "Nothing on the board for this day.";
+  const dayHasGames = data.legs.some((leg) => lagosDate(leg.kickoff) === dayKey);
+  const emptyCopy =
+    rows.length === 0
+      ? boardEmptyMessage({
+          example: data.example,
+          pullSucceeded,
+          gamesInRange: data.legs.length,
+          filteredOut: dayHasGames,
+        })
+      : null;
+  const creditsText = apiCallsLine(data.credits, { example: data.example, pullSucceeded });
 
   return (
     <div className="stack page wide">
@@ -84,21 +95,21 @@ export function BoardView({ data }: { data: BoardPayload }) {
           </p>
         </div>
         <p className="meta">
-          {apiCallsLine(data.credits, liveEmpty)}
-          {" · "}
+          {creditsText ? <>{creditsText} · </> : null}
           <button type="button" className="text-btn" onClick={refresh} disabled={refreshing}>
             {refreshing ? "Refreshing" : "Refresh"}
           </button>
         </p>
-        {note ? <p className="note">{note}</p> : null}
-        <div className="seg">
-          <button type="button" className={day === "today" ? "on" : ""} onClick={() => setDay("today")}>
-            Today
-          </button>
-          <button type="button" className={day === "tomorrow" ? "on" : ""} onClick={() => setDay("tomorrow")}>
-            Tomorrow
-          </button>
-        </div>
+        {data.message ? <p className="note">{data.message}</p> : null}
+        {tabs.length > 0 ? (
+          <div className="day-tabs" role="tablist" aria-label="Match days">
+            {tabs.map((tab) => (
+              <button key={tab.key} type="button" role="tab" aria-selected={tab.key === dayKey} className={tab.key === dayKey ? "on" : ""} onClick={() => setPickedDay(tab.key)}>
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="search-row">
           <label className="input text">
             <Icon name="search" />
@@ -129,6 +140,18 @@ export function BoardView({ data }: { data: BoardPayload }) {
             <button type="button" className={minSharp ? "chip on" : "chip"} onClick={() => setMinSharp((on) => !on)}>
               Sharp chance above 85%
             </button>
+          </div>
+        ) : null}
+        {leagueNames.length > 0 ? (
+          <div className="chips" aria-label="Leagues">
+            <button type="button" className={league === "all" ? "chip on" : "chip"} onClick={() => setLeague("all")}>
+              All leagues
+            </button>
+            {leagueNames.map((name) => (
+              <button key={name} type="button" className={league === name ? "chip on" : "chip"} onClick={() => setLeague(name)}>
+                {name}
+              </button>
+            ))}
           </div>
         ) : null}
         <div className="chips">
