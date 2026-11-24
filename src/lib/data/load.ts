@@ -4,6 +4,7 @@ import { fixtures, oddsSnapshots, settings, slipLegs, slips } from "@/db/schema"
 import { isFailedPull } from "@/lib/ui/present";
 import { exampleLegs, EXAMPLE_CREDITS, EXAMPLE_SLIPS } from "./example";
 import { LEAGUES } from "./leagues";
+import { BOARD_LOAD_ERROR, boardRange, resolveSlips, withoutExample } from "./schedule";
 import { lagosTime } from "./time";
 import type { BoardLeg, BoardPayload, LogSlip } from "./types";
 
@@ -20,6 +21,7 @@ export async function loadBoard(): Promise<BoardPayload> {
       legs: exampleLegs(),
       credits: EXAMPLE_CREDITS,
       pull: QUIET_PULL,
+      message: null,
       bankroll: process.env.BANKROLL_NGN ?? "50000",
       bookie: "SportyBet",
     };
@@ -29,19 +31,18 @@ export async function loadBoard(): Promise<BoardPayload> {
   if (!db) {
     console.error("DATABASE_URL is not set.");
     return {
-      example: true,
-      legs: exampleLegs(),
-      credits: EXAMPLE_CREDITS,
+      example: false,
+      legs: [],
+      credits: { remaining: null, budget: 500, updatedLabel: "—" },
       pull: QUIET_PULL,
+      message: BOARD_LOAD_ERROR,
       bankroll: process.env.BANKROLL_NGN ?? "50000",
       bookie: "SportyBet",
     };
   }
 
   try {
-    const now = new Date();
-    const from = new Date(now.getTime() - 6 * 60 * 60 * 1000);
-    const to = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
+    const { from, to } = boardRange(new Date());
     const [config] = await db.select().from(settings).where(eq(settings.id, "default"));
     const rows = await db
       .select()
@@ -51,7 +52,7 @@ export async function loadBoard(): Promise<BoardPayload> {
     const snaps = ids.length
       ? await db.select().from(oddsSnapshots).where(and(inArray(oddsSnapshots.fixtureId, ids), eq(oddsSnapshots.example, false)))
       : [];
-    const legs = rowsToLegs(rows, snaps);
+    const legs = withoutExample(rowsToLegs(rows, snaps), true);
     const updated = config?.lastOddsPullAt ? lagosTime(config.lastOddsPullAt) : "—";
     return {
       example: false,
@@ -65,16 +66,18 @@ export async function loadBoard(): Promise<BoardPayload> {
         failed: isFailedPull(config?.lastPullStatus),
         lastSuccessLabel: config?.lastOddsPullAt ? lagosTime(config.lastOddsPullAt) : null,
       },
+      message: null,
       bankroll: config?.bankrollNgn ?? process.env.BANKROLL_NGN ?? "50000",
       bookie: config?.defaultBook ?? "SportyBet",
     };
   } catch (error) {
     console.error("board load failed", error);
     return {
-      example: true,
-      legs: exampleLegs(),
-      credits: EXAMPLE_CREDITS,
+      example: false,
+      legs: [],
+      credits: { remaining: null, budget: 500, updatedLabel: "—" },
       pull: QUIET_PULL,
+      message: BOARD_LOAD_ERROR,
       bankroll: process.env.BANKROLL_NGN ?? "50000",
       bookie: "SportyBet",
     };
@@ -119,14 +122,20 @@ function rowsToLegs(rows: FixtureRow[], snaps: SnapRow[]): BoardLeg[] {
   });
 }
 
-export async function loadSlips(): Promise<{ example: boolean; slips: LogSlip[] }> {
+export async function loadSlips(): Promise<{ example: boolean; slips: LogSlip[]; note: string | null }> {
+  const live = !exampleMode();
   const db = getDb();
-  if (!db) return { example: true, slips: EXAMPLE_SLIPS };
+  if (!db) {
+    if (live) {
+      console.error("DATABASE_URL is not set.");
+      return resolveSlips([], { live: true, failed: true }, EXAMPLE_SLIPS);
+    }
+    return resolveSlips([], { live: false, failed: false }, EXAMPLE_SLIPS);
+  }
   try {
     const rows = await db.select().from(slips);
-    if (rows.length === 0) return { example: true, slips: EXAMPLE_SLIPS };
     const ids = rows.map((row) => row.id);
-    const legs = await db.select().from(slipLegs).where(inArray(slipLegs.slipId, ids));
+    const legs = ids.length ? await db.select().from(slipLegs).where(inArray(slipLegs.slipId, ids)) : [];
     const mapped: LogSlip[] = rows
       .map((row) => ({
         id: row.id,
@@ -150,10 +159,10 @@ export async function loadSlips(): Promise<{ example: boolean; slips: LogSlip[] 
           })),
       }))
       .sort((a, b) => b.placedOn.localeCompare(a.placedOn));
-    return { example: mapped.every((slip) => slip.example), slips: mapped };
+    return resolveSlips(mapped, { live, failed: false }, EXAMPLE_SLIPS);
   } catch (error) {
     console.error("slip load failed", error);
-    return { example: true, slips: EXAMPLE_SLIPS };
+    return resolveSlips([], { live, failed: true }, EXAMPLE_SLIPS);
   }
 }
 

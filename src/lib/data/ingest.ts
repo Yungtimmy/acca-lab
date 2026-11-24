@@ -3,8 +3,9 @@ import { getDb, type Database } from "@/db";
 import { fixtures, leagues, oddsSnapshots, settings } from "@/db/schema";
 import { footballStatus, fetchLeagueFixtures, matchFixture, type FootballFixture } from "./api-football";
 import { isPullFresh } from "./fresh";
-import { LEAGUES, leagueByOddsKey } from "./leagues";
-import { eventOddsUrl, fetchOdds, legsFromOddsEvents, oddsUrl, type OddsEvent } from "./odds-api";
+import { LEAGUES, leagueByOddsKey, type LeagueConfig } from "./leagues";
+import { eventOddsUrl, eventsUrl, fetchEvents, fetchOdds, legsFromOddsEvents, oddsUrl, type OddsEvent } from "./odds-api";
+import { gamesWithin48Hours, marketsFor, type CreditState } from "./schedule";
 import type { BoardLeg } from "./types";
 
 export type IngestResult = {
@@ -69,13 +70,19 @@ export async function runIngest(trigger: "cron" | "manual", fetchImpl: typeof fe
     };
   }
 
-  const daily = LEAGUES.filter((league) => league.dailyPoll);
+  const candidates = LEAGUES.filter((league) => league.dailyPoll);
+  const due: LeagueConfig[] = [];
+  for (const league of candidates) {
+    const listed = await fetchEvents(eventsUrl(league.oddsApiKey, oddsKey), fetchImpl, sleep);
+    if (listed && gamesWithin48Hours(listed, new Date())) due.push(league);
+  }
+
   const footballFixtures: FootballFixture[] = [];
   let footballCalls = 0;
   let footballRemaining: number | null = null;
   let footballLimit: number | null = null;
 
-  for (const league of daily) {
+  for (const league of due) {
     const pulled = await fetchLeagueFixtures(league, footballKey, fetchImpl, sleep);
     footballCalls += pulled.rateLimited ? 2 : 1;
     footballRemaining = pulled.remaining ?? footballRemaining;
@@ -107,17 +114,22 @@ export async function runIngest(trigger: "cron" | "manual", fetchImpl: typeof fe
 
   const events: OddsEvent[] = [];
   let oddsCalls = 0;
-  let creditsRemaining: number | null = null;
-  let creditsUsed: number | null = null;
-  let creditsLast: number | null = null;
+  let creditsRemaining: number | null = current?.oddsRequestsRemaining ?? null;
+  let creditsUsed: number | null = current?.oddsRequestsUsed ?? null;
+  let creditsLast: number | null = current?.oddsRequestsLast ?? null;
+  let creditState: CreditState = { used: creditsUsed, remaining: creditsRemaining };
+  let oddsErrors = 0;
 
-  for (const league of daily) {
-    const url = oddsUrl(league.oddsApiKey, oddsKey, "h2h,spreads,totals");
+  for (const league of due) {
+    const choice = marketsFor(league.tier, creditState);
+    if (!choice) continue;
+    const url = oddsUrl(league.oddsApiKey, oddsKey, choice.markets);
     const pulled = await fetchOdds(url, fetchImpl, sleep);
     oddsCalls += pulled.rateLimited ? 2 : 1;
     creditsRemaining = pulled.credits.remaining ?? creditsRemaining;
     creditsUsed = pulled.credits.used ?? creditsUsed;
     creditsLast = pulled.credits.last ?? creditsLast;
+    creditState = { used: creditsUsed, remaining: creditsRemaining };
     if (pulled.rateLimited) {
       await finish(db, {
         status: "rate_limited",
@@ -141,28 +153,34 @@ export async function runIngest(trigger: "cron" | "manual", fetchImpl: typeof fe
       };
     }
     if (pulled.status >= 400) {
-      await finish(db, {
-        status: "error",
-        message: `The Odds API returned ${pulled.status} for ${league.name}.`,
-        footballRemaining,
-        footballLimit,
-        oddsRemaining: creditsRemaining,
-        oddsUsed: creditsUsed,
-        oddsLast: creditsLast,
-      });
-      return {
-        ok: false,
-        noop: false,
-        reason: "error",
-        message: `The Odds API returned ${pulled.status} for ${league.name}.`,
-        oddsCalls,
-        footballCalls,
-        fixtures: 0,
-        legs: 0,
-        creditsRemaining,
-      };
+      oddsErrors += 1;
+      console.error("odds pull skipped", league.name, pulled.status);
+      continue;
     }
     events.push(...pulled.events);
+  }
+
+  if (oddsErrors > 0 && events.length === 0) {
+    await finish(db, {
+      status: "error",
+      message: "Every odds request in this pull failed.",
+      footballRemaining,
+      footballLimit,
+      oddsRemaining: creditsRemaining,
+      oddsUsed: creditsUsed,
+      oddsLast: creditsLast,
+    });
+    return {
+      ok: false,
+      noop: false,
+      reason: "error",
+      message: "Every odds request in this pull failed.",
+      oddsCalls,
+      footballCalls,
+      fixtures: 0,
+      legs: 0,
+      creditsRemaining,
+    };
   }
 
   await db.insert(leagues).values(

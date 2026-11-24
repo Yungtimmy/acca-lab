@@ -5,5 +5,5 @@ export const dynamic = "force-dynamic";
 
 export default async function LogPage() {
   const data = await loadSlips();
-  return <LogView slips={data.slips} example={data.example} />;
+  return <LogView slips={data.slips} example={data.example} note={data.note} />;
 }

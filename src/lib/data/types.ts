@@ -61,6 +61,8 @@ export type BoardPayload = {
     failed: boolean;
     lastSuccessLabel: string | null;
   };
+  /** A plain loader note. Never a raw server or status string. */
+  message: string | null;
   bankroll: string;
   bookie: string;
 };

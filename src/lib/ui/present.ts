@@ -1,10 +1,12 @@
 import type { BoardLeg } from "@/lib/data/types";
 import { LEAGUES } from "@/lib/data/leagues";
-import { lagosDate } from "@/lib/data/time";
+import { lagosDate, shiftDate } from "@/lib/data/time";
 import { Decimal } from "@/lib/math/decimal";
 import { edgePoints, formatNgn } from "@/lib/math/format";
 
 export const EMPTY_LIVE_BOARD = "First odds pull at 7:00 AM WAT";
+export const NO_GAMES_IN_RANGE = "No games in the next 7 days.";
+export const EMPTY_SLIPS = "No slips yet. Save one from the Slip page.";
 export const EMPTY_SLIP_TITLE = "No legs yet";
 export const EMPTY_SLIP_BODY = "Add picks from the board, or set a target and let the builder pick legs with an edge";
 
@@ -45,25 +47,56 @@ export function homeBlurb(matchCount: number, example: boolean, updatedLabel: st
   return `${lead} First odds pull at 7:00 WAT`;
 }
 
+export function successClock(label: string | null | undefined): string | null {
+  if (!label || !/^\d{2}:\d{2}$/.test(label)) return null;
+  return label;
+}
+
 export function apiCallsLine(
   credits: { remaining: number | null; budget: number; updatedLabel: string },
-  liveEmpty: boolean,
-): string {
-  if (liveEmpty) return EMPTY_LIVE_BOARD;
+  opts: { example: boolean; pullSucceeded: boolean },
+): string | null {
+  if (!opts.example && !opts.pullSucceeded) return null;
+  const when = successClock(credits.updatedLabel) ?? "—";
   const left = credits.remaining === null ? "—" : String(credits.remaining);
-  const when = credits.updatedLabel && credits.updatedLabel !== "—" ? credits.updatedLabel : "—";
   return `Odds updated ${when} WAT · ${left} of ${credits.budget} API calls left`;
+}
+
+export type DayTab = { key: string; label: string };
+
+export function dayTabs(kickoffs: Array<Date | string>, now = new Date()): DayTab[] {
+  const today = lagosDate(now);
+  const tomorrow = shiftDate(today, 1);
+  const last = shiftDate(today, 6);
+  const keys = [...new Set(kickoffs.map((kickoff) => lagosDate(kickoff)))].filter((key) => key >= today && key <= last).sort();
+  return keys.map((key) => ({
+    key,
+    label: key === today ? "Today" : key === tomorrow ? "Tomorrow" : weekdayLabel(key),
+  }));
+}
+
+function weekdayLabel(isoDate: string): string {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  const noon = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  const weekday = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short" }).format(noon);
+  return `${weekday} ${day}`;
+}
+
+export function boardEmptyMessage(input: {
+  example: boolean;
+  pullSucceeded: boolean;
+  gamesInRange: number;
+  filteredOut: boolean;
+}): string {
+  if (input.filteredOut) return "Nothing matches these filters.";
+  if (input.gamesInRange === 0 && !input.example && !input.pullSucceeded) return EMPTY_LIVE_BOARD;
+  if (input.gamesInRange === 0 && !input.example) return NO_GAMES_IN_RANGE;
+  return "Nothing on the board for this day.";
 }
 
 /** A recorded pull that did not finish. Stored status text is not a failure by itself. */
 export function isFailedPull(status: string | null | undefined): boolean {
   return status === "error" || status === "rate_limited";
-}
-
-/** Lagos clock label, or null when the value is not a 24-hour time. */
-export function successClock(label: string | null | undefined): string | null {
-  if (!label || !/^\d{2}:\d{2}$/.test(label)) return null;
-  return label;
 }
 
 /**
@@ -130,6 +163,7 @@ export function boardRows(
   opts: {
     dayKey: string;
     chip: BoardChip;
+    league?: string;
     query: string;
     minSharp: boolean;
     chanceOf: (leg: BoardLeg) => string | null;
@@ -140,6 +174,7 @@ export function boardRows(
   const filtered = legs.filter((leg) => {
     if (lagosDate(leg.kickoff) !== opts.dayKey) return false;
     if (!matchesChip(leg, opts.chip)) return false;
+    if (opts.league && opts.league !== "all" && leg.league !== opts.league) return false;
     if (query) {
       const haystack = `${leg.home} ${leg.away} ${leg.league} ${leg.pick}`.toLowerCase();
       if (!haystack.includes(query)) return false;

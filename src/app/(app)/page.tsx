@@ -5,5 +5,5 @@ export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const [board, log] = await Promise.all([loadBoard(), loadSlips()]);
-  return <HomeView board={board} slips={log.slips} />;
+  return <HomeView board={board} slips={log.slips} note={log.note} />;
 }

@@ -7,9 +7,13 @@ import { edgePoints, formatNgn, formatOdds, formatPct, formatPoints } from "@/li
 import {
   EMPTY_LIVE_BOARD,
   EMPTY_SLIP_BODY,
+  EMPTY_SLIPS,
   EMPTY_SLIP_TITLE,
+  NO_GAMES_IN_RANGE,
   apiCallsLine,
+  boardEmptyMessage,
   boardRows,
+  dayTabs,
   isFailedPull,
   oddsStatusLine,
   breakEvenTone,
@@ -67,13 +71,26 @@ describe("design pack presentation", () => {
     expect(oddsStatusLine({ example: true, failed: false, lastSuccessLabel: "07:00" })).toBeNull();
   });
 
-  it("shows API calls left, and the first-pull line only when the live board is empty", () => {
-    expect(apiCallsLine({ remaining: 312, budget: 500, updatedLabel: "07:00" }, false)).toBe(
+  it("shows the credits line after a pull, and the empty copy only when nothing is in range", () => {
+    expect(apiCallsLine({ remaining: 312, budget: 500, updatedLabel: "07:00" }, { example: false, pullSucceeded: true })).toBe(
       "Odds updated 07:00 WAT · 312 of 500 API calls left",
     );
-    expect(apiCallsLine({ remaining: null, budget: 500, updatedLabel: "—" }, true)).toBe(EMPTY_LIVE_BOARD);
+    expect(apiCallsLine({ remaining: null, budget: 500, updatedLabel: "—" }, { example: false, pullSucceeded: false })).toBeNull();
+    expect(boardEmptyMessage({ example: false, pullSucceeded: false, gamesInRange: 0, filteredOut: false })).toBe(EMPTY_LIVE_BOARD);
+    expect(boardEmptyMessage({ example: false, pullSucceeded: true, gamesInRange: 0, filteredOut: false })).toBe(NO_GAMES_IN_RANGE);
     expect(EMPTY_LIVE_BOARD).toBe("First odds pull at 7:00 AM WAT");
+    expect(EMPTY_SLIPS).toBe("No slips yet. Save one from the Slip page.");
     expect(`${EMPTY_SLIP_TITLE}. ${EMPTY_SLIP_BODY}`).toMatch(/^No legs yet\. Add picks from the board/);
+  });
+
+  it("labels match days Today, Tomorrow, and then the weekday", () => {
+    const now = new Date("2026-11-23T08:00:00Z");
+    expect(dayTabs(["2026-11-23T19:00:00Z", "2026-11-24T16:00:00Z", "2026-11-27T20:00:00Z", "2026-12-02T20:00:00Z"], now)).toEqual([
+      { key: "2026-11-23", label: "Today" },
+      { key: "2026-11-24", label: "Tomorrow" },
+      { key: "2026-11-27", label: "Fri 27" },
+    ]);
+    expect(dayTabs(["2026-11-27T20:00:00Z"], now)).toEqual([{ key: "2026-11-27", label: "Fri 27" }]);
   });
 
   it("paints the break-even bar green past the tick and red when short", () => {
