@@ -1,11 +1,14 @@
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { getDb } from "@/db";
 import { fixtures, oddsSnapshots, settings, slipLegs, slips } from "@/db/schema";
+import { isFailedPull } from "@/lib/ui/present";
 import { exampleLegs, EXAMPLE_CREDITS, EXAMPLE_SLIPS } from "./example";
 import { LEAGUES } from "./leagues";
 import { BOARD_LOAD_ERROR, boardRange, resolveSlips, withoutExample } from "./schedule";
 import { lagosTime } from "./time";
 import type { BoardLeg, BoardPayload, LogSlip } from "./types";
+
+const QUIET_PULL = { failed: false, lastSuccessLabel: null };
 
 export function exampleMode(): boolean {
   return !process.env.ODDS_API_KEY || !process.env.API_FOOTBALL_KEY;
@@ -17,6 +20,7 @@ export async function loadBoard(): Promise<BoardPayload> {
       example: true,
       legs: exampleLegs(),
       credits: EXAMPLE_CREDITS,
+      pull: QUIET_PULL,
       message: null,
       bankroll: process.env.BANKROLL_NGN ?? "50000",
       bookie: "SportyBet",
@@ -30,6 +34,7 @@ export async function loadBoard(): Promise<BoardPayload> {
       example: false,
       legs: [],
       credits: { remaining: null, budget: 500, updatedLabel: "—" },
+      pull: QUIET_PULL,
       message: BOARD_LOAD_ERROR,
       bankroll: process.env.BANKROLL_NGN ?? "50000",
       bookie: "SportyBet",
@@ -57,6 +62,10 @@ export async function loadBoard(): Promise<BoardPayload> {
         budget: config?.oddsMonthlyBudget ?? 500,
         updatedLabel: updated,
       },
+      pull: {
+        failed: isFailedPull(config?.lastPullStatus),
+        lastSuccessLabel: config?.lastOddsPullAt ? lagosTime(config.lastOddsPullAt) : null,
+      },
       message: null,
       bankroll: config?.bankrollNgn ?? process.env.BANKROLL_NGN ?? "50000",
       bookie: config?.defaultBook ?? "SportyBet",
@@ -67,6 +76,7 @@ export async function loadBoard(): Promise<BoardPayload> {
       example: false,
       legs: [],
       credits: { remaining: null, budget: 500, updatedLabel: "—" },
+      pull: QUIET_PULL,
       message: BOARD_LOAD_ERROR,
       bankroll: process.env.BANKROLL_NGN ?? "50000",
       bookie: "SportyBet",
