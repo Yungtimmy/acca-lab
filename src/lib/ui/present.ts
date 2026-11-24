@@ -94,6 +94,24 @@ export function boardEmptyMessage(input: {
   return "Nothing on the board for this day.";
 }
 
+/** A recorded pull that did not finish. Stored status text is not a failure by itself. */
+export function isFailedPull(status: string | null | undefined): boolean {
+  return status === "error" || status === "rate_limited";
+}
+
+/**
+ * The line under "API calls left".
+ * Quiet when the last pull succeeded, and in example mode.
+ * A failed pull names the last successful Lagos time, or says none has landed yet.
+ * Raw server text is never interpolated.
+ */
+export function oddsStatusLine(input: { example: boolean; failed: boolean; lastSuccessLabel: string | null }): string | null {
+  if (input.example || !input.failed) return null;
+  const clock = successClock(input.lastSuccessLabel);
+  if (!clock) return "Couldn't refresh the odds yet.";
+  return `Couldn't refresh the odds. Showing the ${clock} pull.`;
+}
+
 /** Green once the model is past the break-even tick, red when it is short. */
 export function breakEvenTone(model: Decimal | null, breakEven: Decimal | null): "pos" | "neg" | "none" {
   if (!model || !breakEven) return "none";

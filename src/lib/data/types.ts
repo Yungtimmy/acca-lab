@@ -56,6 +56,12 @@ export type BoardPayload = {
     budget: number;
     updatedLabel: string;
   };
+  /** Whether the latest recorded pull failed, and the Lagos time of the last success. No raw status text. */
+  pull: {
+    failed: boolean;
+    lastSuccessLabel: string | null;
+  };
+  /** Load failure for the board itself. Not the odds-refresh line, and never raw pull text. */
   message: string | null;
   bankroll: string;
   bookie: string;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { exampleLegs, EXAMPLE_INITIAL_SLIP } from "@/lib/data/example";
-import { lagosDate } from "@/lib/data/time";
+import { lagosDate, lagosTime } from "@/lib/data/time";
 import { priceAcca } from "@/lib/math/acca";
 import { Decimal } from "@/lib/math/decimal";
 import { edgePoints, formatNgn, formatOdds, formatPct, formatPoints } from "@/lib/math/format";
@@ -14,6 +14,8 @@ import {
   boardEmptyMessage,
   boardRows,
   dayTabs,
+  isFailedPull,
+  oddsStatusLine,
   breakEvenTone,
   groupByLeague,
   homeBlurb,
@@ -44,6 +46,29 @@ describe("design pack presentation", () => {
     expect(homeBlurb(4, false, "07:14")).toBe("4 matches with a sharp line. Odds updated 07:14 WAT");
     expect(homeBlurb(0, false, "—")).toBe("0 matches with a sharp line. First odds pull at 7:00 WAT");
     expect(homeBlurb(1, false, null)).toBe("1 match with a sharp line. First odds pull at 7:00 WAT");
+  });
+
+  it("stays quiet under API calls left unless the latest pull failed", () => {
+    expect(oddsStatusLine({ example: false, failed: false, lastSuccessLabel: "07:00" })).toBeNull();
+    expect(isFailedPull("ok")).toBe(false);
+    expect(isFailedPull("example")).toBe(false);
+    expect(isFailedPull("EXAMPLE data. Not a live pull.")).toBe(false);
+    const lagosSeven = lagosTime("2026-11-23T06:00:00Z");
+    expect(lagosSeven).toBe("07:00");
+    expect(oddsStatusLine({ example: false, failed: true, lastSuccessLabel: lagosSeven })).toBe(
+      "Couldn't refresh the odds. Showing the 07:00 pull.",
+    );
+    expect(isFailedPull("error")).toBe(true);
+    expect(isFailedPull("rate_limited")).toBe(true);
+    expect(oddsStatusLine({ example: false, failed: true, lastSuccessLabel: null })).toBe("Couldn't refresh the odds yet.");
+    expect(oddsStatusLine({ example: false, failed: true, lastSuccessLabel: "EXAMPLE data. Not a live pull." })).toBe(
+      "Couldn't refresh the odds yet.",
+    );
+    expect(oddsStatusLine({ example: false, failed: true, lastSuccessLabel: "The Odds API returned 429." })).toBe(
+      "Couldn't refresh the odds yet.",
+    );
+    expect(oddsStatusLine({ example: true, failed: true, lastSuccessLabel: null })).toBeNull();
+    expect(oddsStatusLine({ example: true, failed: false, lastSuccessLabel: "07:00" })).toBeNull();
   });
 
   it("shows the credits line after a pull, and the empty copy only when nothing is in range", () => {

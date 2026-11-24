@@ -9,7 +9,7 @@ import { BOOKS, MARKET_LABEL, type BoardLeg, type BoardPayload } from "@/lib/dat
 import { lagosDate, lagosTime } from "@/lib/data/time";
 import { Decimal } from "@/lib/math/decimal";
 import { edgePoints, formatOdds, formatPct, formatPoints } from "@/lib/math/format";
-import { BOARD_CHIPS, apiCallsLine, boardEmptyMessage, boardRows, dayTabs, groupByLeague, successClock, teamCode, type BoardChip } from "@/lib/ui/present";
+import { BOARD_CHIPS, apiCallsLine, boardEmptyMessage, boardRows, dayTabs, groupByLeague, oddsStatusLine, successClock, teamCode, type BoardChip } from "@/lib/ui/present";
 import { Icon } from "./icon";
 
 export function BoardView({ data }: { data: BoardPayload }) {
@@ -81,6 +81,11 @@ export function BoardView({ data }: { data: BoardPayload }) {
         })
       : null;
   const creditsText = apiCallsLine(data.credits, { example: data.example, pullSucceeded });
+  const statusLine = oddsStatusLine({
+    example: data.example,
+    failed: data.pull.failed,
+    lastSuccessLabel: data.pull.lastSuccessLabel,
+  });
 
   return (
     <div className="stack page wide">
@@ -100,6 +105,7 @@ export function BoardView({ data }: { data: BoardPayload }) {
             {refreshing ? "Refreshing" : "Refresh"}
           </button>
         </p>
+        {statusLine ? <p className="meta">{statusLine}</p> : null}
         {data.message ? <p className="note">{data.message}</p> : null}
         {tabs.length > 0 ? (
           <div className="day-tabs" role="tablist" aria-label="Match days">
