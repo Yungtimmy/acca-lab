@@ -27,7 +27,7 @@ export function BoardView({ data }: { data: BoardPayload }) {
 
   const tabs = useMemo(() => dayTabs(data.legs.map((leg) => leg.kickoff)), [data.legs]);
   const dayKey = pickedDay && tabs.some((tab) => tab.key === pickedDay) ? pickedDay : (tabs[0]?.key ?? lagosDate(new Date()));
-  const pullSucceeded = !data.example && Boolean(successClock(data.credits.updatedLabel));
+  const pullSucceeded = !data.example && Boolean(successClock(data.pull.lastSuccessLabel));
   const leagueNames = useMemo(() => {
     const present = new Set(data.legs.map((leg) => leg.league));
     return LEAGUES.map((item) => item.name).filter((name) => present.has(name));

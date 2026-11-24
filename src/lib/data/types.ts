@@ -61,7 +61,7 @@ export type BoardPayload = {
     failed: boolean;
     lastSuccessLabel: string | null;
   };
-  /** Load failure for the board itself. Not the odds-refresh line, and never raw pull text. */
+  /** A plain loader note. Never a raw server or status string. */
   message: string | null;
   bankroll: string;
   bookie: string;
