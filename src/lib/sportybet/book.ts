@@ -1,0 +1,75 @@
+import { sportyHeaders } from "./catalog";
+import { dcSideFromIds, type DcSide } from "./ids";
+import {
+  BOOK_FAILURE,
+  RATE_LIMIT_MESSAGE,
+  SHARE_URL,
+  containsStake,
+  readShareCode,
+  shareBody,
+  shareLink,
+  takeBookSlot,
+  type ShareSelection,
+} from "./share";
+
+export type BookResult = {
+  status: number;
+  body: { ok: boolean; error?: string; shareCode?: string; shareUrl?: string };
+};
+
+export async function bookSelections(payload: unknown, fetchImpl: typeof fetch = fetch, now = Date.now()): Promise<BookResult> {
+  if (containsStake(payload)) {
+    return { status: 400, body: { ok: false, error: "This does not place a stake." } };
+  }
+  const selections = readSelections(payload);
+  if (!selections) {
+    return { status: 400, body: { ok: false, error: "Each leg needs a SportyBet event and a Double Chance side." } };
+  }
+  if (!takeBookSlot(now)) {
+    return { status: 429, body: { ok: false, error: RATE_LIMIT_MESSAGE } };
+  }
+  try {
+    const response = await fetchImpl(SHARE_URL, {
+      method: "POST",
+      headers: sportyHeaders(true),
+      body: JSON.stringify(shareBody(selections)),
+      cache: "no-store",
+    });
+    if (!response.ok) return { status: 502, body: { ok: false, error: BOOK_FAILURE } };
+    const json = (await response.json().catch(() => null)) as unknown;
+    const code = readShareCode(json);
+    if (!code) return { status: 502, body: { ok: false, error: BOOK_FAILURE } };
+    return { status: 200, body: { ok: true, shareCode: code, shareUrl: shareLink(code) } };
+  } catch {
+    return { status: 502, body: { ok: false, error: BOOK_FAILURE } };
+  }
+}
+
+function readSelections(payload: unknown): ShareSelection[] | null {
+  const rows = (payload as { selections?: unknown } | null)?.selections;
+  if (!Array.isArray(rows) || rows.length === 0 || rows.length > 15) return null;
+  const selections: ShareSelection[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const selection = oneSelection(row);
+    if (!selection || seen.has(selection.eventId)) return null;
+    seen.add(selection.eventId);
+    selections.push(selection);
+  }
+  return selections;
+}
+
+function oneSelection(row: unknown): ShareSelection | null {
+  if (!row || typeof row !== "object") return null;
+  const record = row as { eventId?: unknown; side?: unknown; marketId?: unknown; outcomeId?: unknown };
+  const eventId = typeof record.eventId === "string" ? record.eventId : "";
+  const named = record.side === "1X" || record.side === "12" || record.side === "X2" ? record.side : null;
+  const fromIds =
+    typeof record.marketId === "string" && typeof record.outcomeId === "string"
+      ? dcSideFromIds(record.marketId, record.outcomeId)
+      : null;
+  if (named && fromIds && named !== fromIds) return null;
+  const side: DcSide | null = named ?? fromIds;
+  if (!side) return null;
+  return { eventId, side };
+}
