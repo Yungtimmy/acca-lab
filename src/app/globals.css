@@ -163,6 +163,7 @@ section { display: flex; flex-direction: column; gap: 12px; }
 }
 .btn.q:hover { filter: none; background: #2c2c2f; }
 .btn.sm { height: 32px; font-size: 13px; width: auto; border-radius: 8px; padding: 0 12px; }
+.btn.wrap { height: auto; min-height: 44px; padding: 8px 12px; line-height: 1.2; text-align: center; white-space: normal; }
 .btn[disabled], .btn[aria-disabled="true"] { opacity: 0.4; pointer-events: none; }
 
 .seg {
@@ -192,7 +193,40 @@ section { display: flex; flex-direction: column; gap: 12px; }
   color: var(--t1);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
+.seg.markets button { font-size: 13px; padding: 0 4px; }
 .seg.kelly { width: 168px; flex: none; padding: 2px; }
+.stepper { display: flex; align-items: center; gap: 8px; }
+.stepper button {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--line2);
+  background: var(--raised);
+  font-size: 22px;
+  line-height: 1;
+}
+.stepper b {
+  flex: 1;
+  text-align: center;
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 28px;
+  font-weight: 500;
+}
+.code-line {
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 40px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+  word-break: break-all;
+}
+.slip-copy {
+  font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  color: var(--t1);
+}
 .seg.kelly button { height: 28px; }
 .day-tabs {
   display: flex;

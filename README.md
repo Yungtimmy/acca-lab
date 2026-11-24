@@ -1,6 +1,6 @@
 # acca-lab
 
-Private, single-user football accumulator lab. It compares a de-vigged Pinnacle and Betfair chance with the decimal price you type from SportyBet, Bet9ja, or another book, then shows the ticket hit rate, expected return, and a fractional Kelly stake. It does not take bets, mint booking codes, or promise a result.
+Private, single-user football accumulator lab. It compares a de-vigged Pinnacle and Betfair chance with the decimal price you type from SportyBet, Bet9ja, or another book, then shows the ticket hit rate, expected return, and a fractional Kelly stake. The Build page can also mint a SportyBet share code for a Double Chance slip. It does not place a stake or promise a result.
 
 The screen is the v3 Betting Algo design: a dark matchday theme, IBM Plex Sans, Plex Sans Condensed, and Plex Mono, a paper slip, green when the model is past break-even, red when it is short, and an example-data note only while example data is on screen.
 
@@ -13,7 +13,9 @@ The screen is the v3 Betting Algo design: a dark matchday theme, IBM Plex Sans, 
 - A manual Refresh that does nothing when the last successful pull is under 18 hours old. A 429 waits once, then the rest of that pull is skipped.
 - If either API key is missing, the app shows the labelled example board and an amber **Example data** badge. No key is sent to the browser.
 
-Out of v1: payments, public pages, booking-code conversion, live in-play, and the Poisson model (`src/lib/model/poisson.ts` throws). Nigerian book prices are typed by hand.
+The Build page picks one Double Chance side per match from the derived sharp 1X2, prices it from SportyBet's public catalogue, and asks SportyBet for a share code. If that request fails, the slip stays on screen to copy. Nothing is staked.
+
+Out of v1: payments, public pages, converting another book's code, live in-play, and the Poisson model (`src/lib/model/poisson.ts` throws). Nigerian book prices on the board are still typed by hand.
 
 ## Setup
 

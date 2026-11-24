@@ -8,6 +8,7 @@ import { Icon, type IconName } from "./icon";
 const TABS: Array<{ href: string; label: string; icon: IconName }> = [
   { href: "/", label: "Home", icon: "home" },
   { href: "/board", label: "Board", icon: "board" },
+  { href: "/build", label: "Build", icon: "build" },
   { href: "/slip", label: "Slip", icon: "slip" },
   { href: "/log", label: "Log", icon: "log" },
 ];

@@ -61,13 +61,13 @@ export function HomeView({ board, slips, note = null }: { board: BoardPayload; s
         </div>
         <div className="card tile">
           <span className="dim">
-            <Icon name="slip" size={22} />
+            <Icon name="build" size={22} />
           </span>
           <div>
             <b className="cond title-18">Build a slip</b>
-            <p>Set target odds, keep only legs with an edge</p>
+            <p>Double chance to a target total, then a SportyBet code</p>
           </div>
-          <Link className="btn sm" href="/slip">
+          <Link className="btn sm" href="/build">
             Build
           </Link>
         </div>
