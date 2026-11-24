@@ -56,7 +56,11 @@ export type BoardPayload = {
     budget: number;
     updatedLabel: string;
   };
-  message: string | null;
+  /** Whether the latest recorded pull failed, and the Lagos time of the last success. No raw status text. */
+  pull: {
+    failed: boolean;
+    lastSuccessLabel: string | null;
+  };
   bankroll: string;
   bookie: string;
 };

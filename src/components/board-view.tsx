@@ -8,7 +8,7 @@ import { BOOKS, MARKET_LABEL, type BoardLeg, type BoardPayload } from "@/lib/dat
 import { lagosDate, lagosTime, shiftDate } from "@/lib/data/time";
 import { Decimal } from "@/lib/math/decimal";
 import { edgePoints, formatOdds, formatPct, formatPoints } from "@/lib/math/format";
-import { BOARD_CHIPS, EMPTY_LIVE_BOARD, apiCallsLine, boardRows, groupByLeague, teamCode, type BoardChip } from "@/lib/ui/present";
+import { BOARD_CHIPS, EMPTY_LIVE_BOARD, apiCallsLine, boardRows, groupByLeague, oddsStatusLine, teamCode, type BoardChip } from "@/lib/ui/present";
 import { Icon } from "./icon";
 
 export function BoardView({ data }: { data: BoardPayload }) {
@@ -21,7 +21,6 @@ export function BoardView({ data }: { data: BoardPayload }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [chanceFor, setChanceFor] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(data.message);
   const [refreshing, setRefreshing] = useState(false);
 
   const today = lagosDate(new Date());
@@ -52,8 +51,7 @@ export function BoardView({ data }: { data: BoardPayload }) {
   async function refresh() {
     setRefreshing(true);
     const response = await fetch("/api/refresh", { method: "POST" });
-    const body = (await response.json()) as { message?: string; noop?: boolean };
-    setNote(body.message ?? null);
+    const body = (await response.json()) as { noop?: boolean };
     setRefreshing(false);
     if (!body.noop) router.refresh();
   }
@@ -70,6 +68,11 @@ export function BoardView({ data }: { data: BoardPayload }) {
     : query || chip !== "all" || minSharp
       ? "Nothing matches these filters."
       : "Nothing on the board for this day.";
+  const statusLine = oddsStatusLine({
+    example: data.example,
+    failed: data.pull.failed,
+    lastSuccessLabel: data.pull.lastSuccessLabel,
+  });
 
   return (
     <div className="stack page wide">
@@ -90,7 +93,7 @@ export function BoardView({ data }: { data: BoardPayload }) {
             {refreshing ? "Refreshing" : "Refresh"}
           </button>
         </p>
-        {note ? <p className="note">{note}</p> : null}
+        {statusLine ? <p className="meta">{statusLine}</p> : null}
         <div className="seg">
           <button type="button" className={day === "today" ? "on" : ""} onClick={() => setDay("today")}>
             Today
