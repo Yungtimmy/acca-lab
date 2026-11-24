@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Icon } from "./icon";
 
 export function LoginForm() {
   const router = useRouter();
@@ -24,7 +25,7 @@ export function LoginForm() {
       setError(body?.error ?? "That password does not match.");
       return;
     }
-    router.replace("/board");
+    router.replace("/");
     router.refresh();
   }
 
@@ -33,6 +34,9 @@ export function LoginForm() {
       <div className="field">
         <label htmlFor="password">Password</label>
         <div className="input">
+          <em>
+            <Icon name="lock" size={16} />
+          </em>
           <input
             id="password"
             type="password"
