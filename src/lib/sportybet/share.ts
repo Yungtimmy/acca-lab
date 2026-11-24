@@ -18,8 +18,15 @@ export function shareLink(code: string): string {
   return `https://www.sportybet.com/ng/?shareCode=${encodeURIComponent(code)}`;
 }
 
-/** The body POST /orders/share receives. No stake, no cookies. */
-export function shareBody(selections: ShareSelection[]): { selections: Array<Record<string, string>> } {
+export type ShareLeg = {
+  eventId: string;
+  marketId: "10";
+  specifier: null;
+  outcomeId: "9" | "10" | "11";
+};
+
+/** The body POST /orders/share receives. No stake, no cookies, specifier is null. */
+export function shareBody(selections: ShareSelection[]): { selections: ShareLeg[] } {
   if (selections.length === 0) throw new Error("Nothing to book");
   const body = {
     selections: selections.map((selection) => {
@@ -29,14 +36,17 @@ export function shareBody(selections: ShareSelection[]): { selections: Array<Rec
       return {
         eventId: selection.eventId,
         marketId: ids.marketId,
+        specifier: null,
         outcomeId: ids.outcomeId,
-        specifier: "",
-        sportId: "sr:sport:1",
       };
     }),
   };
   if (JSON.stringify(body).includes("stake")) throw new Error("Share payload must not contain a stake");
   return body;
+}
+
+export function shareCodeUrl(code: string): string {
+  return `${SHARE_URL}/${encodeURIComponent(code)}`;
 }
 
 export function containsStake(body: unknown): boolean {

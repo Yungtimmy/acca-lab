@@ -7,6 +7,7 @@ import {
   containsStake,
   readShareCode,
   shareBody,
+  shareCodeUrl,
   shareLink,
   takeBookSlot,
   type ShareSelection,
@@ -34,11 +35,20 @@ export async function bookSelections(payload: unknown, fetchImpl: typeof fetch =
       headers: sportyHeaders(true),
       body: JSON.stringify(shareBody(selections)),
       cache: "no-store",
+      credentials: "omit",
     });
     if (!response.ok) return { status: 502, body: { ok: false, error: BOOK_FAILURE } };
     const json = (await response.json().catch(() => null)) as unknown;
     const code = readShareCode(json);
     if (!code) return { status: 502, body: { ok: false, error: BOOK_FAILURE } };
+    const loaded = await fetchImpl(shareCodeUrl(code), {
+      headers: sportyHeaders(),
+      cache: "no-store",
+      credentials: "omit",
+    });
+    if (!loaded.ok) return { status: 502, body: { ok: false, error: BOOK_FAILURE } };
+    const ticket = (await loaded.json().catch(() => null)) as unknown;
+    if (readShareCode(ticket) !== code) return { status: 502, body: { ok: false, error: BOOK_FAILURE } };
     return { status: 200, body: { ok: true, shareCode: code, shareUrl: shareLink(code) } };
   } catch {
     return { status: 502, body: { ok: false, error: BOOK_FAILURE } };
@@ -64,10 +74,12 @@ function oneSelection(row: unknown): ShareSelection | null {
   const record = row as { eventId?: unknown; side?: unknown; marketId?: unknown; outcomeId?: unknown };
   const eventId = typeof record.eventId === "string" ? record.eventId : "";
   const named = record.side === "1X" || record.side === "12" || record.side === "X2" ? record.side : null;
+  const hasIds = typeof record.marketId === "string" || typeof record.outcomeId === "string";
   const fromIds =
     typeof record.marketId === "string" && typeof record.outcomeId === "string"
       ? dcSideFromIds(record.marketId, record.outcomeId)
       : null;
+  if (hasIds && !fromIds) return null;
   if (named && fromIds && named !== fromIds) return null;
   const side: DcSide | null = named ?? fromIds;
   if (!side) return null;

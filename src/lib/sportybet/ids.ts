@@ -1,10 +1,7 @@
 /**
- * SportyBet Double Chance ids.
- *
- * Facts Centre (read prices on pcUpcomingEvents / event) uses market 10.
- * betsignal's MARKET_MAP posts that same pair to /orders/share, and linecraft's
- * share example does too. A loaded code comes back as market 11 with outcomes
- * 4/5/6 — that pair is for reading a code, not for creating one.
+ * SportyBet Double Chance ids, checked against a live share on 24 Nov 2026.
+ * Facts Centre and POST /orders/share both use market 10:
+ * outcome 9 is 1X, 10 is 12, 11 is X2.
  */
 
 export type DcSide = "1X" | "12" | "X2";
@@ -17,9 +14,8 @@ export const DC_LABEL: Record<DcSide, string> = {
   "X2": "Draw or away",
 };
 
-type DcIds = { marketId: string; outcomeId: string };
+export type DcIds = { marketId: "10"; outcomeId: "9" | "10" | "11" };
 
-/** Facts Centre market 10. Also the ids POST /orders/share accepts for a new code. */
 export const DC_FACTS: Record<DcSide, DcIds> = {
   "1X": { marketId: "10", outcomeId: "9" },
   "12": { marketId: "10", outcomeId: "10" },
@@ -28,17 +24,9 @@ export const DC_FACTS: Record<DcSide, DcIds> = {
 
 export const DC_SHARE = DC_FACTS;
 
-/** Ids a loaded booking code uses for the same three Double Chance sides. */
-export const DC_LOADED: Record<DcSide, DcIds> = {
-  "1X": { marketId: "11", outcomeId: "4" },
-  "12": { marketId: "11", outcomeId: "5" },
-  "X2": { marketId: "11", outcomeId: "6" },
-};
-
 const BY_IDS = new Map<string, DcSide>();
 for (const side of DC_SIDES) {
   BY_IDS.set(`${DC_FACTS[side].marketId}:${DC_FACTS[side].outcomeId}`, side);
-  BY_IDS.set(`${DC_LOADED[side].marketId}:${DC_LOADED[side].outcomeId}`, side);
 }
 
 export function dcSideFromIds(marketId: string, outcomeId: string): DcSide | null {
@@ -50,5 +38,5 @@ export function shareIds(side: DcSide): DcIds {
 }
 
 export function isShareDc(marketId: string, outcomeId: string): boolean {
-  return DC_SIDES.some((side) => DC_SHARE[side].marketId === marketId && DC_SHARE[side].outcomeId === outcomeId);
+  return dcSideFromIds(marketId, outcomeId) !== null;
 }

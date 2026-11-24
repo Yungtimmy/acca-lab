@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { bookSelections } from "./book";
 import { BOOK_FAILURE, resetBookSlots } from "./share";
+import { sportyHeaders } from "./catalog";
 
 beforeEach(() => {
   resetBookSlots();
@@ -19,29 +20,40 @@ describe("book route", () => {
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
-  it("posts facts-centre Double Chance ids and never a stake", async () => {
-    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body));
-      expect(body.stake).toBeUndefined();
-      expect(body.selections).toEqual([
-        {
-          eventId: "sr:match:72340064",
-          marketId: "10",
-          outcomeId: "9",
-          specifier: "",
-          sportId: "sr:sport:1",
-        },
-      ]);
-      expect(JSON.stringify(body)).not.toContain("stake");
-      return Response.json({ bizCode: 10000, data: { shareCode: "YB0Z3C" } });
+  it("posts market 10 with a null specifier and then loads the code", async () => {
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      expect(headers.get("cookie")).toBeNull();
+      expect(headers.get("origin")).toBe("https://www.sportybet.com");
+      expect(headers.get("referer")).toBe("https://www.sportybet.com/ng/");
+      if (init?.method === "POST") {
+        expect(JSON.parse(String(init.body))).toEqual({
+          selections: [{ eventId: "sr:match:72340064", marketId: "10", specifier: null, outcomeId: "9" }],
+        });
+        expect(String(init.body)).not.toContain("stake");
+        return Response.json({ bizCode: 10000, message: "Success", data: { shareCode: "U2QMKT" } });
+      }
+      expect(url).toBe("https://www.sportybet.com/api/ng/orders/share/U2QMKT");
+      return Response.json({ bizCode: 10000, data: { shareCode: "U2QMKT" } });
     });
+    const result = await bookSelections(
+      { selections: [{ eventId: "sr:match:72340064", marketId: "10", outcomeId: "9" }] },
+      fetchImpl as unknown as typeof fetch,
+    );
+    expect(result.status).toBe(200);
+    expect(result.body.shareCode).toBe("U2QMKT");
+    expect(result.body.shareUrl).toBe("https://www.sportybet.com/ng/?shareCode=U2QMKT");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects market 11 without calling SportyBet", async () => {
+    const fetchImpl = vi.fn();
     const result = await bookSelections(
       { selections: [{ eventId: "sr:match:72340064", marketId: "11", outcomeId: "4" }] },
       fetchImpl as unknown as typeof fetch,
     );
-    expect(result.status).toBe(200);
-    expect(result.body.shareCode).toBe("YB0Z3C");
-    expect(result.body.shareUrl).toBe("https://www.sportybet.com/ng/?shareCode=YB0Z3C");
+    expect(result.status).toBe(400);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("refuses a stake without calling SportyBet", async () => {
@@ -52,5 +64,6 @@ describe("book route", () => {
     );
     expect(result.status).toBe(400);
     expect(fetchImpl).not.toHaveBeenCalled();
+    expect(sportyHeaders().Cookie).toBeUndefined();
   });
 });

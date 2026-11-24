@@ -30,12 +30,14 @@ export class SportyHttpError extends Error {
   }
 }
 
+export const SPORTY_PAGE = `${SPORTY_ORIGIN}/ng/`;
+
 export function sportyHeaders(json = false): Record<string, string> {
   return {
     Accept: "application/json, text/plain, */*",
     "Accept-Language": "en-NG,en;q=0.9",
     Origin: SPORTY_ORIGIN,
-    Referer: `${SPORTY_ORIGIN}/ng/`,
+    Referer: SPORTY_PAGE,
     "User-Agent":
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     ...(json ? { "Content-Type": "application/json" } : {}),
@@ -43,10 +45,15 @@ export function sportyHeaders(json = false): Record<string, string> {
 }
 
 /**
- * Prematch catalogue for one tournament.
- * marketId 10 asks for Double Chance. This is not the live-lobby route.
+ * Prematch Double Chance catalogue for one tournament.
+ * An unfiltered pcUpcomingEvents call only returns top-flight games on page 1,
+ * so every request names a tournament. commonThumbnailEvents is a live list,
+ * and wapConfigurableEventsByOrder is blocked from datacentre addresses.
  */
 export function upcomingUrl(tournamentId: string, page: number): string {
+  if (!/^sr:tournament:\d+$/.test(tournamentId)) {
+    throw new Error("SportyBet catalogue needs a tournament id");
+  }
   const url = new URL(`${SPORTY_API}/factsCenter/pcUpcomingEvents`);
   url.searchParams.set("sportId", "sr:sport:1");
   url.searchParams.set("marketId", "10");
@@ -112,7 +119,11 @@ export async function fetchTournamentDc(tournamentId: string, fetchImpl: typeof 
   const seen = new Set<string>();
   let total = Number.POSITIVE_INFINITY;
   for (let page = 1; page <= MAX_PAGES && collected.length < total; page += 1) {
-    const response = await fetchImpl(upcomingUrl(tournamentId, page), { headers: sportyHeaders(), cache: "no-store" });
+    const response = await fetchImpl(upcomingUrl(tournamentId, page), {
+      headers: sportyHeaders(),
+      cache: "no-store",
+      credentials: "omit",
+    });
     if (!response.ok) {
       if (page === 1) throw new SportyHttpError(response.status);
       break;

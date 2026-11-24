@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { LEAGUES } from "@/lib/data/leagues";
 import type { SportyEvent } from "./catalog";
 import { upcomingUrl } from "./catalog";
 import { dcSideFromPick, logUnmatched, matchFixtures, type SharpFixture } from "./match";
 import { sameTeam } from "./names";
+import { sportyTournamentId } from "./tournaments";
 
 const kickoff = "2026-11-24T19:45:00.000Z";
 
@@ -69,11 +71,21 @@ describe("team matching", () => {
     spy.mockRestore();
   });
 
-  it("does not use the live lobby as the catalogue", () => {
+  it("asks for Double Chance prices one tournament at a time", () => {
     const url = upcomingUrl("sr:tournament:18", 1);
     expect(url).toContain("/factsCenter/pcUpcomingEvents");
+    expect(url).toContain("sportId=sr%3Asport%3A1");
     expect(url).toContain("marketId=10");
+    expect(url).toContain("pageSize=100");
+    expect(url).toContain("pageNum=1");
     expect(url).toContain("tournamentId=sr%3Atournament%3A18");
     expect(url).not.toContain("liveOrPrematchEvents");
+    expect(url).not.toContain("commonThumbnailEvents");
+    expect(url).not.toContain("wapConfigurableEventsByOrder");
+    expect(() => upcomingUrl("", 1)).toThrow(/tournament id/);
+    for (const league of LEAGUES) {
+      expect(sportyTournamentId(league.id)).toMatch(/^sr:tournament:\d+$/);
+    }
+    expect(sportyTournamentId("championship")).toBe("sr:tournament:18");
   });
 });
