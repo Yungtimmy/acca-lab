@@ -1,45 +1,44 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { rememberSlip } from "@/lib/client/log-store";
-import { lagosDayLabel, lagosTime } from "@/lib/data/time";
-import type { BoardPayload, LogSlip } from "@/lib/data/types";
+import { useMemo, useState } from "react";
 import { Decimal } from "@/lib/math/decimal";
-import { formatOdds, formatPct, formatPoints, formatWholeNairaInput, wholeNairaDigits } from "@/lib/math/format";
+import { formatOdds, formatPct, formatPoints } from "@/lib/math/format";
 import { BOOK_FAILURE, slipText } from "@/lib/sportybet/share";
+import { MARKET_GROUPS, MARKETS, type LineChoice, type MarketKey } from "@/lib/sportybet/markets";
+import { lagosDayLabel, lagosTime } from "@/lib/data/time";
 import { breakEvenTone } from "@/lib/ui/present";
-import { Icon } from "./icon";
-
-const MARKETS = [
-  { id: "double_chance", label: "Double chance" },
-  { id: "h2h", label: "1X2" },
-  { id: "totals", label: "Over/under" },
-] as const;
 
 const TARGETS = ["5", "10", "20", "50"];
+const DEFAULT_MARKETS: MarketKey[] = ["dc", "ou", "corners_ou"];
 
-type MarketId = (typeof MARKETS)[number]["id"];
+const LINES: Partial<Record<MarketKey, string[]>> = {
+  ou: ["0.5", "1.5", "2.5", "3.5", "4.5"],
+  fh_ou: ["0.5", "1.5", "2.5"],
+  corners_ou: ["8.5", "9.5", "10.5", "11.5"],
+  fh_corners_ou: ["3.5", "4.5", "5.5"],
+  asian_hcp: ["-1.5", "-0.5", "0.5", "1.5"],
+  euro_hcp: ["1:0", "0:1"],
+};
 
 type BuiltLeg = {
-  fixtureId: string;
   eventId: string;
   league: string;
   home: string;
   away: string;
   kickoff: string;
-  side: "1X" | "12" | "X2";
+  marketKey: MarketKey;
+  marketId: string;
+  outcomeId: string;
+  specifier: string | null;
   pick: string;
   odds: string;
   sharpP: string;
-  sharpLabel: string;
-  edge: string;
+  implied: string;
 };
 
 type BuiltSlip = {
   ok: boolean;
   error?: string | null;
-  example?: boolean;
   blocked?: boolean;
   targetMet?: boolean;
   withinBand?: boolean;
@@ -47,17 +46,17 @@ type BuiltSlip = {
   hitChance?: string | null;
   breakEven?: string | null;
   ev?: string | null;
-  unmatched?: number;
   legs?: BuiltLeg[];
   slip?: string;
 };
 
-export function BuildView({ data }: { data: BoardPayload }) {
-  const router = useRouter();
-  const [market, setMarket] = useState<MarketId>("double_chance");
+export function BuildView() {
+  const [selected, setSelected] = useState<MarketKey[]>(DEFAULT_MARKETS);
+  const [lines, setLines] = useState<Partial<Record<MarketKey, LineChoice>>>({
+    ou: ["1.5", "2.5"],
+    corners_ou: "all",
+  });
   const [target, setTarget] = useState("10");
-  const [maxLegs, setMaxLegs] = useState("");
-  const [stake, setStake] = useState("");
   const [pending, setPending] = useState(false);
   const [slip, setSlip] = useState<BuiltSlip | null>(null);
   const [code, setCode] = useState<string | null>(null);
@@ -66,8 +65,22 @@ export function BuildView({ data }: { data: BoardPayload }) {
 
   const legs = slip?.legs ?? [];
   const text = slip?.slip || (legs.length ? slipText(legs, slip?.combinedOdds ?? null) : "");
-  const tone =
-    slip?.hitChance && slip.breakEven ? breakEvenTone(new Decimal(slip.hitChance), new Decimal(slip.breakEven)) : "none";
+  const tone = slip?.hitChance && slip.breakEven ? breakEvenTone(new Decimal(slip.hitChance), new Decimal(slip.breakEven)) : "none";
+  const lineMarkets = useMemo(() => MARKETS.filter((market) => selected.includes(market.key) && LINES[market.key]), [selected]);
+
+  function toggle(key: MarketKey) {
+    setSelected((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key]));
+  }
+
+  function toggleLine(key: MarketKey, line: string) {
+    setLines((current) => {
+      const existing = current[key];
+      if (line === "all") return { ...current, [key]: "all" };
+      const list = existing === "all" || !existing ? [] : [...existing];
+      const next = list.includes(line) ? list.filter((item) => item !== line) : [...list, line];
+      return { ...current, [key]: next.length ? next : "all" };
+    });
+  }
 
   async function build() {
     setPending(true);
@@ -79,21 +92,21 @@ export function BuildView({ data }: { data: BoardPayload }) {
       const response = await fetch("/api/sportybet/build", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          market,
-          targetOdds: target,
-          maxLegs: maxLegs.trim() ? Number(maxLegs) : null,
-        }),
+        body: JSON.stringify({ markets: selected, lines, targetOdds: target, maxLegs: 12 }),
       });
-      const body = (await response.json().catch(() => null)) as BuiltSlip | null;
-      const built = body ?? { ok: false, error: "The builder didn't answer." };
+      const built = ((await response.json().catch(() => null)) as BuiltSlip | null) ?? { ok: false, error: "The builder didn't answer." };
       setSlip(built);
       if (!response.ok || !built.ok || !built.legs?.length || !built.targetMet) return;
       const booked = await fetch("/api/sportybet/book", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          selections: built.legs.map((leg) => ({ eventId: leg.eventId, side: leg.side })),
+          selections: built.legs.map((leg) => ({
+            eventId: leg.eventId,
+            marketId: leg.marketId,
+            outcomeId: leg.outcomeId,
+            specifier: leg.specifier,
+          })),
         }),
       });
       const ticket = (await booked.json().catch(() => null)) as { ok?: boolean; error?: string; shareCode?: string; shareUrl?: string } | null;
@@ -114,58 +127,50 @@ export function BuildView({ data }: { data: BoardPayload }) {
     setNote(message);
   }
 
-  async function save() {
-    const amount = wholeNairaDigits(stake);
-    if (!amount || !slip?.combinedOdds || legs.length === 0) return;
-    const response = await fetch("/api/slips", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        bookmaker: "SportyBet",
-        stake: amount,
-        legs: legs.map((leg) => ({
-          fixtureId: leg.fixtureId,
-          pick: leg.pick,
-          market: "Double chance",
-          matchLabel: `${leg.home} v ${leg.away}`,
-          odds: leg.odds,
-          sharpP: leg.sharpP,
-          sharpLabel: leg.sharpLabel,
-        })),
-      }),
-    });
-    const body = (await response.json()) as { error?: string; persisted?: boolean; slip?: LogSlip };
-    if (!response.ok) {
-      setNote(body.error ?? "The slip was not saved.");
-      return;
-    }
-    if (body.persisted === false && body.slip) rememberSlip(body.slip, "extra");
-    router.push("/log");
-    router.refresh();
-  }
-
   return (
-    <div className="stack page">
+    <div className="stack page build-page">
       <section>
-        <div className="title-row">
-          <h1>Build</h1>
-          {data.example ? <span className="ex">Example data</span> : null}
-        </div>
-        <p className="sub">Double chance from the sharp 1X2, priced on SportyBet. A share code is not a placed bet.</p>
+        <h1>Build</h1>
+        <p className="sub">Pick the markets, set a total, and open the slip in SportyBet. Nothing is staked.</p>
       </section>
-
       <section>
         <div className="card pad">
-          <div className="field">
-            <label>Market</label>
-            <div className="seg markets" role="group" aria-label="Market">
-              {MARKETS.map((item) => (
-                <button key={item.id} type="button" className={market === item.id ? "on" : ""} onClick={() => setMarket(item.id)}>
-                  {item.label}
-                </button>
-              ))}
+          {MARKET_GROUPS.map((group) => (
+            <div className="field" key={group.id}>
+              <label>{group.label}</label>
+              <div className="chips" aria-label={group.label}>
+                {MARKETS.filter((market) => market.group === group.id).map((market) => (
+                  <button
+                    key={market.key}
+                    type="button"
+                    className={selected.includes(market.key) ? "chip on" : "chip"}
+                    aria-pressed={selected.includes(market.key)}
+                    onClick={() => toggle(market.key)}
+                  >
+                    {market.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          ))}
+          {lineMarkets.map((market) => (
+            <div className="field" key={`${market.key}-lines`}>
+              <label>{market.label} line</label>
+              <div className="chips">
+                <button type="button" className={lines[market.key] === "all" ? "chip on" : "chip"} onClick={() => toggleLine(market.key, "all")}>
+                  All
+                </button>
+                {LINES[market.key]?.map((line) => {
+                  const on = lines[market.key] !== "all" && lines[market.key]?.includes(line);
+                  return (
+                    <button key={line} type="button" className={on ? "chip on" : "chip"} onClick={() => toggleLine(market.key, line)}>
+                      {line}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
           <div className="field">
             <label htmlFor="target-odds">Target odds</label>
             <div className="stepper">
@@ -185,19 +190,7 @@ export function BuildView({ data }: { data: BoardPayload }) {
               ))}
             </div>
           </div>
-          <div className="field">
-            <label htmlFor="max-legs">Max legs</label>
-            <div className="input">
-              <input
-                id="max-legs"
-                inputMode="numeric"
-                placeholder="12"
-                value={maxLegs}
-                onChange={(event) => setMaxLegs(event.target.value.replace(/[^\d]/g, "").slice(0, 2))}
-              />
-            </div>
-          </div>
-          <button type="button" className="btn" disabled={pending} onClick={build}>
+          <button type="button" className="btn" disabled={pending || selected.length === 0} onClick={build}>
             {pending ? "Building…" : "Build"}
           </button>
         </div>
@@ -205,7 +198,6 @@ export function BuildView({ data }: { data: BoardPayload }) {
 
       {slip?.error ? (
         <div className="warn a">
-          <Icon name="alert" />
           <div>
             <b>{slip.blocked ? "SportyBet blocked this network" : "No slip"}</b>
             {slip.error}
@@ -216,35 +208,29 @@ export function BuildView({ data }: { data: BoardPayload }) {
       {legs.length > 0 ? (
         <section>
           <div className="card">
-            {legs.map((leg, index) => {
-            return (
-                <div className="row leg" key={leg.eventId}>
-                  <span className="leg-no mono dim">{index + 1}</span>
-                  <div className="grow">
-                    <b>
-                      {leg.home} v {leg.away}
-                    </b>
-                    <div className="meta">
-                      {leg.league} · {lagosDayLabel(leg.kickoff)} {lagosTime(leg.kickoff)} · {leg.pick}
+            {legs.map((leg, index) => (
+              <div className="row leg" key={`${leg.eventId}-${leg.marketId}-${leg.outcomeId}`}>
+                <span className="leg-no mono dim">{index + 1}</span>
+                <div className="grow">
+                  <b>
+                    {leg.home} v {leg.away}
+                  </b>
+                  <div className="meta">
+                    {leg.league} · {lagosDayLabel(leg.kickoff)} {lagosTime(leg.kickoff)} · {leg.pick}
+                  </div>
+                  <div className="nums">
+                    <div>
+                      <small>Odds</small>
+                      <b>{formatOdds(leg.odds)}</b>
                     </div>
-                    <div className="nums">
-                      <div>
-                        <small>Pick</small>
-                        <b>{leg.side}</b>
-                      </div>
-                      <div>
-                        <small>Odds</small>
-                        <b>{formatOdds(leg.odds)}</b>
-                      </div>
-                      <div>
-                        <small>Sharp</small>
-                        <b>{formatPct(leg.sharpP, 1)}</b>
-                      </div>
+                    <div>
+                      <small>Chance</small>
+                      <b>{formatPct(leg.sharpP, 1)}</b>
                     </div>
                   </div>
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
           <div className="card pad">
             <div className="kv">
@@ -252,7 +238,7 @@ export function BuildView({ data }: { data: BoardPayload }) {
               <b>{slip?.combinedOdds ? formatOdds(slip.combinedOdds) : "—"}</b>
             </div>
             <div className="kv">
-              <span>Sharp hit chance</span>
+              <span>Hit chance</span>
               <b className={tone === "none" ? undefined : tone}>{slip?.hitChance ? formatPct(slip.hitChance, 1) : "—"}</b>
             </div>
             <div className="kv">
@@ -263,9 +249,7 @@ export function BuildView({ data }: { data: BoardPayload }) {
               <span>EV</span>
               <b className={tone === "none" ? undefined : tone}>{slip?.ev ? `${formatPoints(new Decimal(slip.ev).mul(100))}%` : "—"}</b>
             </div>
-            {slip?.targetMet && slip.withinBand === false ? <p className="note">Combined odds sit more than 10% over the target.</p> : null}
             {slip?.targetMet === false ? <p className="note">No combination reached the target within the leg cap.</p> : null}
-            {slip?.unmatched ? <p className="note">{slip.unmatched} sharp matches had no SportyBet price.</p> : null}
           </div>
         </section>
       ) : null}
@@ -291,7 +275,6 @@ export function BuildView({ data }: { data: BoardPayload }) {
 
       {note && !code ? (
         <div className="warn a">
-          <Icon name="alert" />
           <div>
             <b>No code</b>
             {note}
@@ -311,21 +294,6 @@ export function BuildView({ data }: { data: BoardPayload }) {
               Copy slip
             </button>
           </div>
-          <div className="field">
-            <label htmlFor="build-stake">Stake to log</label>
-            <div className="input">
-              <em>₦</em>
-              <input
-                id="build-stake"
-                inputMode="numeric"
-                value={stake}
-                onChange={(event) => setStake(formatWholeNairaInput(event.target.value))}
-              />
-            </div>
-          </div>
-          <button type="button" className="btn q" disabled={!wholeNairaDigits(stake)} onClick={save}>
-            Save to Log
-          </button>
           {note && code ? <p className="note">{note}</p> : null}
         </section>
       ) : null}

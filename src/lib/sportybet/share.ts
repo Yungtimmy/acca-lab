@@ -1,5 +1,5 @@
 import { D } from "@/lib/math/decimal";
-import { isShareDc, shareIds, type DcSide } from "./ids";
+import { isAllowedShare } from "./markets";
 
 export const SHARE_URL = "https://www.sportybet.com/api/ng/orders/share";
 export const BOOK_FAILURE = "SportyBet didn't return a code. Copy the slip instead.";
@@ -11,7 +11,9 @@ const hits: number[] = [];
 
 export type ShareSelection = {
   eventId: string;
-  side: DcSide;
+  marketId: string;
+  outcomeId: string;
+  specifier: string | null;
 };
 
 export function shareLink(code: string): string {
@@ -20,24 +22,24 @@ export function shareLink(code: string): string {
 
 export type ShareLeg = {
   eventId: string;
-  marketId: "10";
-  specifier: null;
-  outcomeId: "9" | "10" | "11";
+  marketId: string;
+  specifier: string | null;
+  outcomeId: string;
 };
 
-/** The body POST /orders/share receives. No stake, no cookies, specifier is null. */
+/** The body POST /orders/share receives. No stake and no cookies. */
 export function shareBody(selections: ShareSelection[]): { selections: ShareLeg[] } {
   if (selections.length === 0) throw new Error("Nothing to book");
   const body = {
     selections: selections.map((selection) => {
       if (!/^sr:match:\d+$/.test(selection.eventId)) throw new Error("Bad event id");
-      const ids = shareIds(selection.side);
-      if (!isShareDc(ids.marketId, ids.outcomeId)) throw new Error("Bad market");
+      const specifier = selection.specifier === "" ? null : selection.specifier;
+      if (!isAllowedShare(selection.marketId, selection.outcomeId, specifier)) throw new Error("Bad market");
       return {
         eventId: selection.eventId,
-        marketId: ids.marketId,
-        specifier: null,
-        outcomeId: ids.outcomeId,
+        marketId: selection.marketId,
+        specifier,
+        outcomeId: selection.outcomeId,
       };
     }),
   };

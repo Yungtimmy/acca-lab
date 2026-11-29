@@ -1,5 +1,4 @@
 import { D, Decimal } from "@/lib/math/decimal";
-import type { DcSide } from "./ids";
 
 /** Combined SportyBet odds may sit up to 10% above the target. */
 export const ODDS_BAND = 0.1;
@@ -8,9 +7,11 @@ export const MAX_LEGS_CAP = 15;
 const SEARCH_CAP = 20;
 
 export type OutcomeQuote = {
-  side: DcSide;
+  side: string;
   sharpP: string;
   odds: string;
+  /** Lower numbers are the lower European leagues and are preferred when chances tie. */
+  leagueRank?: number;
 };
 
 export type OptimizeMatch = {
@@ -20,7 +21,7 @@ export type OptimizeMatch = {
 
 export type ChosenLeg = {
   matchId: string;
-  side: DcSide;
+  side: string;
   sharpP: string;
   odds: string;
   edge: string;
@@ -38,10 +39,11 @@ export type OptimizeResult = {
 
 type Item = {
   matchId: string;
-  side: DcSide;
+  side: string;
   sharpP: number;
   odds: number;
   edge: number;
+  leagueRank: number;
   sharpText: string;
   oddsText: string;
 };
@@ -56,10 +58,10 @@ type Half = {
 };
 
 /**
- * One Double Chance side per match (the best edge: sharp probability × SportyBet odds),
- * then the subset whose sharp hit chance is highest while the SportyBet product
- * clears the target. A product up to 10% over the target is preferred.
- * Ties prefer the least-negative worst edge, then the higher total edge.
+ * One outcome per match. The chosen price is the highest chance that is still
+ * long enough for the target, then the subset with the highest combined chance
+ * while the book price clears the target (up to 10% over).
+ * Ties prefer lower leagues, then the least-negative edge.
  */
 export function optimizeSlip(
   matches: OptimizeMatch[],
@@ -70,7 +72,7 @@ export function optimizeSlip(
   const maxLegs = clampLegs(input.maxLegs);
   const hi = target.mul(new Decimal(1).plus(ODDS_BAND));
   const chosen = matches
-    .map(bestSide)
+    .map((match) => bestSide(match, target, maxLegs))
     .filter((item): item is Item => item !== null);
   const pool = capPool(chosen);
   const band = search(pool, maxLegs, {
@@ -101,39 +103,37 @@ export function optimizeSlip(
   return priceLegs(picked.items, target, hi);
 }
 
-function bestSide(match: OptimizeMatch): Item | null {
-  let best: Item | null = null;
+function bestSide(match: OptimizeMatch, target: Decimal, maxLegs: number): Item | null {
+  const valid: Item[] = [];
   for (const outcome of match.outcomes) {
     if (!/^\d+(\.\d+)?$/.test(outcome.sharpP) || !/^\d+(\.\d+)?$/.test(outcome.odds)) continue;
     const sharpP = Number(outcome.sharpP);
     const odds = Number(outcome.odds);
     if (!Number.isFinite(sharpP) || !Number.isFinite(odds) || sharpP <= 0 || sharpP >= 1 || odds <= 1) continue;
-    const edge = sharpP * odds;
-    const item: Item = {
+    valid.push({
       matchId: match.matchId,
       side: outcome.side,
       sharpP,
       odds,
-      edge,
+      edge: sharpP * odds,
+      leagueRank: outcome.leagueRank ?? 5,
       sharpText: outcome.sharpP,
       oddsText: outcome.odds,
-    };
-    if (!best || edge > best.edge + 1e-12 || (Math.abs(edge - best.edge) <= 1e-12 && sideOrder(outcome.side) < sideOrder(best.side))) {
-      best = item;
-    }
+    });
   }
-  return best;
-}
-
-function sideOrder(side: DcSide): number {
-  if (side === "1X") return 0;
-  if (side === "X2") return 1;
-  return 2;
+  if (valid.length === 0) return null;
+  const needed = Math.pow(Number(target.toString()), 1 / maxLegs);
+  const low = needed * 0.75;
+  const high = Math.max(needed * 2.2, 1.8);
+  const useful = valid.filter((item) => item.odds >= low && item.odds <= high);
+  const pool = useful.length > 0 ? useful : valid;
+  pool.sort((a, b) => b.sharpP - a.sharpP || a.leagueRank - b.leagueRank || a.odds - b.odds);
+  return pool[0];
 }
 
 function capPool(items: Item[]): Item[] {
   if (items.length <= SEARCH_CAP) return items;
-  const byEfficiency = [...items].sort((a, b) => efficiency(b) - efficiency(a));
+  const byEfficiency = [...items].sort((a, b) => a.leagueRank - b.leagueRank || efficiency(b) - efficiency(a));
   const byOdds = [...items].sort((a, b) => b.odds - a.odds);
   const picked: Item[] = [];
   const seen = new Set<string>();
@@ -246,7 +246,7 @@ function decimalOdds(items: Item[], mask: number): Decimal {
 }
 
 function priceLegs(items: Item[], target: Decimal, hi: Decimal): OptimizeResult {
-  const ordered = [...items].sort((a, b) => a.matchId.localeCompare(b.matchId) || sideOrder(a.side) - sideOrder(b.side));
+  const ordered = [...items].sort((a, b) => a.matchId.localeCompare(b.matchId) || a.side.localeCompare(b.side));
   let combined = new Decimal(1);
   let hit = new Decimal(1);
   for (const item of ordered) {

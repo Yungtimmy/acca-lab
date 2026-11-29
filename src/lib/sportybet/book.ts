@@ -1,5 +1,5 @@
 import { sportyHeaders } from "./catalog";
-import { dcSideFromIds, type DcSide } from "./ids";
+import { isAllowedShare } from "./markets";
 import {
   BOOK_FAILURE,
   RATE_LIMIT_MESSAGE,
@@ -24,7 +24,7 @@ export async function bookSelections(payload: unknown, fetchImpl: typeof fetch =
   }
   const selections = readSelections(payload);
   if (!selections) {
-    return { status: 400, body: { ok: false, error: "Each leg needs a SportyBet event and a Double Chance side." } };
+    return { status: 400, body: { ok: false, error: "Each leg needs a SportyBet event, market, and outcome." } };
   }
   if (!takeBookSlot(now)) {
     return { status: 429, body: { ok: false, error: RATE_LIMIT_MESSAGE } };
@@ -71,17 +71,11 @@ function readSelections(payload: unknown): ShareSelection[] | null {
 
 function oneSelection(row: unknown): ShareSelection | null {
   if (!row || typeof row !== "object") return null;
-  const record = row as { eventId?: unknown; side?: unknown; marketId?: unknown; outcomeId?: unknown };
+  const record = row as { eventId?: unknown; marketId?: unknown; outcomeId?: unknown; specifier?: unknown };
   const eventId = typeof record.eventId === "string" ? record.eventId : "";
-  const named = record.side === "1X" || record.side === "12" || record.side === "X2" ? record.side : null;
-  const hasIds = typeof record.marketId === "string" || typeof record.outcomeId === "string";
-  const fromIds =
-    typeof record.marketId === "string" && typeof record.outcomeId === "string"
-      ? dcSideFromIds(record.marketId, record.outcomeId)
-      : null;
-  if (hasIds && !fromIds) return null;
-  if (named && fromIds && named !== fromIds) return null;
-  const side: DcSide | null = named ?? fromIds;
-  if (!side) return null;
-  return { eventId, side };
+  const marketId = typeof record.marketId === "string" ? record.marketId : "";
+  const outcomeId = typeof record.outcomeId === "string" ? record.outcomeId : "";
+  const specifier = record.specifier === null || record.specifier === undefined || record.specifier === "" ? null : String(record.specifier);
+  if (!isAllowedShare(marketId, outcomeId, specifier)) return null;
+  return { eventId, marketId, outcomeId, specifier };
 }

@@ -45,7 +45,7 @@ export function sportyHeaders(json = false): Record<string, string> {
 }
 
 /**
- * Prematch Double Chance catalogue for one tournament.
+ * Prematch fixture list for one tournament. Market 1 is only the list; prices come from /event.
  * An unfiltered pcUpcomingEvents call only returns top-flight games on page 1,
  * so every request names a tournament. commonThumbnailEvents is a live list,
  * and wapConfigurableEventsByOrder is blocked from datacentre addresses.
@@ -56,7 +56,7 @@ export function upcomingUrl(tournamentId: string, page: number): string {
   }
   const url = new URL(`${SPORTY_API}/factsCenter/pcUpcomingEvents`);
   url.searchParams.set("sportId", "sr:sport:1");
-  url.searchParams.set("marketId", "10");
+  url.searchParams.set("marketId", "1");
   url.searchParams.set("pageSize", String(PAGE_SIZE));
   url.searchParams.set("pageNum", String(page));
   url.searchParams.set("tournamentId", tournamentId);
@@ -114,6 +114,49 @@ function parseEvent(event: RawEvent, tournamentId: string, tournament: string): 
   return { eventId: event.eventId, tournamentId, tournament, home: event.homeTeamName, away: event.awayTeamName, kickoffMs, prices };
 }
 
+export type ListedEvent = {
+  eventId: string;
+  tournamentId: string;
+  home: string;
+  away: string;
+  kickoffMs: number;
+};
+
+/** Fixture list only. Prices are read later from /factsCenter/event. */
+export function parseListed(payload: unknown, tournamentId: string): ListedEvent[] {
+  const body = payload as { bizCode?: number; data?: { tournaments?: RawTournament[] } };
+  if (!body || body.bizCode !== 10000) return [];
+  const events: ListedEvent[] = [];
+  for (const tour of body.data?.tournaments ?? []) {
+    if (tour.id && tour.id !== tournamentId) continue;
+    for (const event of tour.events ?? []) {
+      if (!event.eventId?.startsWith("sr:match:") || !event.homeTeamName || !event.awayTeamName) continue;
+      if (event.status !== undefined && String(event.status) !== "0") continue;
+      if (event.matchStatus && event.matchStatus !== "Not start") continue;
+      const kickoffMs = Number(event.estimateStartTime);
+      if (!Number.isFinite(kickoffMs) || kickoffMs < Date.now() - 2 * 60 * 1000) continue;
+      events.push({
+        eventId: event.eventId,
+        tournamentId,
+        home: event.homeTeamName,
+        away: event.awayTeamName,
+        kickoffMs,
+      });
+    }
+  }
+  return events;
+}
+
+export async function fetchListed(tournamentId: string, fetchImpl: typeof fetch = fetch): Promise<ListedEvent[]> {
+  const response = await fetchImpl(upcomingUrl(tournamentId, 1), {
+    headers: sportyHeaders(),
+    cache: "no-store",
+    credentials: "omit",
+  });
+  if (!response.ok) throw new SportyHttpError(response.status);
+  return parseListed(await response.json(), tournamentId);
+}
+
 export async function fetchTournamentDc(tournamentId: string, fetchImpl: typeof fetch = fetch): Promise<SportyEvent[]> {
   const collected: SportyEvent[] = [];
   const seen = new Set<string>();
@@ -139,6 +182,32 @@ export async function fetchTournamentDc(tournamentId: string, fetchImpl: typeof 
     }
   }
   return collected;
+}
+
+const eventCache = new Map<string, { at: number; markets: unknown }>();
+const EVENT_TTL_MS = 10 * 60 * 1000;
+
+export function eventUrl(eventId: string): string {
+  if (!/^sr:match:\d+$/.test(eventId)) throw new Error("Bad event id");
+  const url = new URL(`${SPORTY_API}/factsCenter/event`);
+  url.searchParams.set("eventId", eventId);
+  return url.toString();
+}
+
+/** Full market list for one event. Cached for ten minutes so a build does not refetch it. */
+export async function fetchEventMarkets(eventId: string, fetchImpl: typeof fetch = fetch): Promise<unknown[]> {
+  const cached = eventCache.get(eventId);
+  if (cached && Date.now() - cached.at < EVENT_TTL_MS) return cached.markets as unknown[];
+  const response = await fetchImpl(eventUrl(eventId), { headers: sportyHeaders(), cache: "no-store", credentials: "omit" });
+  if (!response.ok) throw new SportyHttpError(response.status);
+  const body = (await response.json()) as { bizCode?: number; data?: { markets?: unknown[] } };
+  const markets = body.bizCode === 10000 && Array.isArray(body.data?.markets) ? body.data.markets : [];
+  eventCache.set(eventId, { at: Date.now(), markets });
+  return markets;
+}
+
+export function clearEventCache(): void {
+  eventCache.clear();
 }
 
 export async function fetchLeagueEvents(

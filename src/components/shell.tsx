@@ -6,11 +6,9 @@ import type { ReactNode } from "react";
 import { Icon, type IconName } from "./icon";
 
 const TABS: Array<{ href: string; label: string; icon: IconName }> = [
-  { href: "/", label: "Home", icon: "home" },
-  { href: "/board", label: "Board", icon: "board" },
-  { href: "/build", label: "Build", icon: "build" },
+  { href: "/", label: "Build", icon: "build" },
   { href: "/slip", label: "Slip", icon: "slip" },
-  { href: "/log", label: "Log", icon: "log" },
+  { href: "/converter", label: "Convert", icon: "calc" },
 ];
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -25,7 +23,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <Wordmark />
         </div>
         {TABS.map((tab) => {
-          const on = tab.href === "/" ? pathname === "/" || pathname === "/converter" : pathname === tab.href;
+          const on = tab.href === "/" ? pathname === "/" || pathname === "/build" : pathname === tab.href;
           return (
             <Link key={tab.href} href={tab.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>
               <Icon name={tab.icon} size={20} />
