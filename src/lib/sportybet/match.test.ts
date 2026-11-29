@@ -75,7 +75,7 @@ describe("team matching", () => {
     const url = upcomingUrl("sr:tournament:18", 1);
     expect(url).toContain("/factsCenter/pcUpcomingEvents");
     expect(url).toContain("sportId=sr%3Asport%3A1");
-    expect(url).toContain("marketId=10");
+    expect(url).toContain("marketId=1");
     expect(url).toContain("pageSize=100");
     expect(url).toContain("pageNum=1");
     expect(url).toContain("tournamentId=sr%3Atournament%3A18");

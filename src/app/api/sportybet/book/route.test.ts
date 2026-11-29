@@ -22,7 +22,7 @@ describe("POST /api/sportybet/book", () => {
       new Request("http://localhost/api/sportybet/book", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ selections: [{ eventId: "sr:match:72340064", side: "1X" }] }),
+        body: JSON.stringify({ selections: [{ eventId: "sr:match:72340064", marketId: "10", outcomeId: "9", specifier: null }] }),
       }),
     );
     expect(response.status).toBe(502);

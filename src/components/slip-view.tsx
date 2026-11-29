@@ -113,7 +113,7 @@ export function SlipView({ data }: { data: BoardPayload }) {
       return;
     }
     if (body.persisted === false && body.slip) rememberSlip(body.slip, "extra");
-    router.push("/log");
+    setMessage("Saved.");
     router.refresh();
   }
 
@@ -155,7 +155,6 @@ export function SlipView({ data }: { data: BoardPayload }) {
   const title = (
     <div className="title-row slip-title">
       <h1>Slip</h1>
-      {data.example ? <span className="ex">Example data</span> : null}
     </div>
   );
 
@@ -168,8 +167,8 @@ export function SlipView({ data }: { data: BoardPayload }) {
             <div className="card pad-lg">
               <b className="cond title-18">{EMPTY_SLIP_TITLE}</b>
               <p className="sub">{EMPTY_SLIP_BODY}</p>
-              <Link className="btn" href="/board">
-                Open board
+              <Link className="btn" href="/">
+                Open build
               </Link>
             </div>
             <div className="card pad">
