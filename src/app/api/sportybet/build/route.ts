@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/api-auth";
 import { loadBoard } from "@/lib/data/load";
 import { LEAGUES } from "@/lib/data/leagues";
+import { lagosDate } from "@/lib/data/time";
 import { deriveDoubleChance } from "@/lib/math/devig";
 import { fetchEventMarkets, fetchListed, SportyHttpError, type ListedEvent } from "@/lib/sportybet/catalog";
 import { sameTeam } from "@/lib/sportybet/names";
@@ -24,6 +25,8 @@ export async function POST(request: Request) {
     lines?: Partial<Record<MarketKey, LineChoice>>;
     targetOdds?: string;
     maxLegs?: number | null;
+    fromDate?: string;
+    toDate?: string;
   } | null;
   const markets = (body?.markets ?? []).filter(isMarketKey);
   if (markets.length === 0) return NextResponse.json({ ok: false, error: "Pick at least one market." }, { status: 400 });
@@ -36,12 +39,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "Max legs should be a whole number from 1 to 15." }, { status: 400 });
     }
   }
+  const fromDate = body?.fromDate ?? "";
+  const toDate = body?.toDate ?? "";
+  if (!isLagosDay(fromDate) || !isLagosDay(toDate) || fromDate > toDate) {
+    return NextResponse.json({ ok: false, error: "Pick a first and last match date, with the last on or after the first." }, { status: 400 });
+  }
 
   const leagues = LEAGUES.filter((league) => league.dailyPoll && sportyTournamentId(league.id)).sort(
     (a, b) => (RANK[a.tier] ?? 9) - (RANK[b.tier] ?? 9),
   );
   const listed: Array<ListedEvent & { leagueId: string; league: string; leagueRank: number }> = [];
   let blocked = false;
+  let anyListed = 0;
   for (const league of leagues) {
     if (listed.length >= EVENT_CAP) break;
     const tournamentId = sportyTournamentId(league.id);
@@ -50,6 +59,9 @@ export async function POST(request: Request) {
       const events = await fetchListed(tournamentId);
       for (const event of events) {
         if (listed.length >= EVENT_CAP) break;
+        anyListed += 1;
+        const day = lagosDate(new Date(event.kickoffMs));
+        if (day < fromDate || day > toDate) continue;
         listed.push({ ...event, leagueId: league.id, league: league.name, leagueRank: RANK[league.tier] ?? 9 });
       }
     } catch (error) {
@@ -60,7 +72,11 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: false,
       blocked,
-      error: blocked ? "SportyBet blocked this network (403). Copy the slip once prices load." : "SportyBet didn't return fixtures.",
+      error: blocked
+        ? "SportyBet blocked this network (403). Copy the slip once prices load."
+        : anyListed > 0
+          ? "SportyBet has no fixtures between those dates."
+          : "SportyBet didn't return fixtures.",
       legs: [],
       slip: "",
     });
@@ -133,6 +149,10 @@ export async function POST(request: Request) {
     legs,
     slip: slipText(legs, optimized.combinedOdds),
   });
+}
+
+function isLagosDay(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
 function offerKey(offer: Offer): string {

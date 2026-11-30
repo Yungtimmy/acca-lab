@@ -5,7 +5,7 @@ import { Decimal } from "@/lib/math/decimal";
 import { formatOdds, formatPct, formatPoints } from "@/lib/math/format";
 import { BOOK_FAILURE, slipText } from "@/lib/sportybet/share";
 import { MARKET_GROUPS, MARKETS, type LineChoice, type MarketKey } from "@/lib/sportybet/markets";
-import { lagosDayLabel, lagosTime } from "@/lib/data/time";
+import { lagosDate, lagosDayLabel, lagosTime, shiftDate } from "@/lib/data/time";
 import { breakEvenTone } from "@/lib/ui/present";
 
 const TARGETS = ["5", "10", "20", "50"];
@@ -51,6 +51,10 @@ type BuiltSlip = {
 };
 
 export function BuildView() {
+  const today = lagosDate(new Date());
+  const lastDay = shiftDate(today, 14);
+  const [fromDate, setFromDate] = useState(today);
+  const [toDate, setToDate] = useState(today);
   const [selected, setSelected] = useState<MarketKey[]>(DEFAULT_MARKETS);
   const [lines, setLines] = useState<Partial<Record<MarketKey, LineChoice>>>({
     ou: ["1.5", "2.5"],
@@ -67,6 +71,18 @@ export function BuildView() {
   const text = slip?.slip || (legs.length ? slipText(legs, slip?.combinedOdds ?? null) : "");
   const tone = slip?.hitChance && slip.breakEven ? breakEvenTone(new Decimal(slip.hitChance), new Decimal(slip.breakEven)) : "none";
   const lineMarkets = useMemo(() => MARKETS.filter((market) => selected.includes(market.key) && LINES[market.key]), [selected]);
+
+  function pickFrom(value: string) {
+    if (!value) return;
+    setFromDate(value);
+    if (value > toDate) setToDate(value);
+  }
+
+  function pickTo(value: string) {
+    if (!value) return;
+    setToDate(value);
+    if (value < fromDate) setFromDate(value);
+  }
 
   function toggle(key: MarketKey) {
     setSelected((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key]));
@@ -92,7 +108,7 @@ export function BuildView() {
       const response = await fetch("/api/sportybet/build", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ markets: selected, lines, targetOdds: target, maxLegs: 12 }),
+        body: JSON.stringify({ markets: selected, lines, targetOdds: target, maxLegs: 12, fromDate, toDate }),
       });
       const built = ((await response.json().catch(() => null)) as BuiltSlip | null) ?? { ok: false, error: "The builder didn't answer." };
       setSlip(built);
@@ -171,6 +187,36 @@ export function BuildView() {
               </div>
             </div>
           ))}
+          <div className="field">
+            <label>Match dates</label>
+            <div className="pair">
+              <div className="input">
+                <input
+                  type="date"
+                  aria-label="First match date"
+                  value={fromDate}
+                  min={today}
+                  max={lastDay}
+                  onChange={(event) => pickFrom(event.target.value)}
+                />
+              </div>
+              <div className="input">
+                <input
+                  type="date"
+                  aria-label="Last match date"
+                  value={toDate}
+                  min={fromDate}
+                  max={lastDay}
+                  onChange={(event) => pickTo(event.target.value)}
+                />
+              </div>
+            </div>
+            <p className="note">
+              {fromDate === toDate
+                ? `${lagosDayLabel(fromDate)} only, Lagos kickoff time.`
+                : `${lagosDayLabel(fromDate)} to ${lagosDayLabel(toDate)}, Lagos kickoff time.`}
+            </p>
+          </div>
           <div className="field">
             <label htmlFor="target-odds">Target odds</label>
             <div className="stepper">
