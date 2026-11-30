@@ -1,140 +1,174 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { priceAcca } from "@/lib/math/acca";
-import { Decimal } from "@/lib/math/decimal";
-import { formatNgn, formatOdds, formatPct, formatWholeNairaInput, wholeNairaDigits } from "@/lib/math/format";
-import { payout, profit, timesIn } from "@/lib/math/money";
-import { impliedProbability, parseOdds, toAmerican, toFractional, type OddsFormat } from "@/lib/math/odds";
+import { useState } from "react";
+import { formatOdds } from "@/lib/math/format";
+import { CONVERT_BOOKS, normalizeCode, type ConvertBook, type ConvertedLeg } from "@/lib/convert/betrelay";
+
+type Converted = {
+  ok: boolean;
+  error?: string;
+  code?: string;
+  shareUrl?: string | null;
+  legs?: ConvertedLeg[];
+  dailyRemaining?: number | null;
+};
 
 export function ConverterView() {
-  const [raw, setRaw] = useState("1.15");
-  const [format, setFormat] = useState<OddsFormat>("decimal");
-  const [legs, setLegs] = useState<string[]>(Array.from({ length: 10 }, () => "1.15"));
-  const [stake, setStake] = useState("5000");
+  const [code, setCode] = useState("");
+  const [to, setTo] = useState<ConvertBook>("betking");
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<Converted | null>(null);
+  const [note, setNote] = useState<string | null>(null);
 
-  const decimal = parseOdds(raw, format);
-  const ticket = useMemo(
-    () =>
-      priceAcca(
-        legs.map((odds, index) => ({
-          id: String(index),
-          fixtureId: `converter-${index}`,
-          odds,
-          modelP: null,
-        })),
-      ),
-    [legs],
-  );
-  const stakeDigits = wholeNairaDigits(stake);
-  const stakeValue = stakeDigits ? new Decimal(stakeDigits) : null;
+  const book = CONVERT_BOOKS.find((item) => item.key === to) ?? CONVERT_BOOKS[0];
+  const legs = result?.legs ?? [];
+
+  async function convert() {
+    const clean = normalizeCode(code);
+    setNote(null);
+    setResult(null);
+    if (!clean) {
+      setResult({ ok: false, error: "That doesn't look like a SportyBet code. Codes are letters and numbers, like 58CFLYL." });
+      return;
+    }
+    setPending(true);
+    try {
+      const response = await fetch("/api/convert", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code: clean, to }),
+      });
+      const body = ((await response.json().catch(() => null)) as Converted | null) ?? { ok: false, error: "The converter didn't answer." };
+      setResult(body);
+    } catch {
+      setResult({ ok: false, error: "The converter didn't answer." });
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function copy(value: string) {
+    await navigator.clipboard.writeText(value);
+    setNote("Code copied.");
+  }
 
   return (
     <div className="stack page convert-page">
       <section>
         <div className="title-block">
           <h1>Convert</h1>
-          <p className="sub">Change odds format and see what a naira stake pays</p>
+          <p className="sub">Paste a SportyBet code, pick the book you play on, and get the same slip as a code there.</p>
         </div>
       </section>
-      <div className="convert-grid">
-        <section>
-          <div className="card pad">
-            <div className="field">
-              <label htmlFor="odds">Odds</label>
-              <div className="input">
-                <input id="odds" value={raw} onChange={(event) => setRaw(event.target.value)} />
-              </div>
+
+      <section>
+        <div className="card pad">
+          <div className="field">
+            <label htmlFor="sporty-code">SportyBet code</label>
+            <div className="input">
+              <input
+                id="sporty-code"
+                value={code}
+                maxLength={20}
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="e.g. 58CFLYL"
+                onChange={(event) => setCode(event.target.value)}
+              />
             </div>
-            <div className="seg">
-              {(["decimal", "fractional", "american"] as OddsFormat[]).map((item) => (
-                <button key={item} type="button" className={format === item ? "on" : ""} onClick={() => setFormat(item)}>
-                  {item === "decimal" ? "Decimal" : item === "fractional" ? "Fractional" : "American"}
-                </button>
-              ))}
-            </div>
-            {decimal ? (
-              <div>
-                <div className="kv">
-                  <span className="dim">Decimal</span>
-                  <b>{formatOdds(decimal)}</b>
-                </div>
-                <div className="kv">
-                  <span className="dim">Fractional</span>
-                  <b>{toFractional(decimal)}</b>
-                </div>
-                <div className="kv">
-                  <span className="dim">American</span>
-                  <b>{toAmerican(decimal)}</b>
-                </div>
-                <div className="kv">
-                  <span className="dim">Book chance</span>
-                  <b>{formatPct(impliedProbability(decimal), 2)}</b>
-                </div>
-              </div>
-            ) : (
-              <p className="note">Enter a decimal above 1, a fraction such as 3/20, or an American price such as −667.</p>
-            )}
-            <p className="note">Book chance is 1 ÷ odds and still includes the bookie&apos;s margin, so the real chance is a little lower</p>
           </div>
-        </section>
-        <section>
-          <h2>
-            Stake and payout <small>{legs.length} {legs.length === 1 ? "leg" : "legs"}</small>
-          </h2>
-          <div className="card pad">
-            <div className="legs">
-              {legs.map((leg, index) => (
-                <button key={`${leg}-${index}`} type="button" onClick={() => setLegs(legs.filter((_, item) => item !== index))} title="Remove leg">
-                  {leg}
+          <div className="field">
+            <label>Convert to</label>
+            <div className="chips" aria-label="Target book">
+              {CONVERT_BOOKS.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  className={to === item.key ? "chip on" : "chip"}
+                  aria-pressed={to === item.key}
+                  onClick={() => {
+                    setTo(item.key);
+                    setResult(null);
+                  }}
+                >
+                  {item.label}
                 </button>
               ))}
-              <button
-                type="button"
-                className="add"
-                onClick={() => {
-                  if (decimal) setLegs([...legs, formatOdds(decimal)]);
-                }}
-              >
-                Add leg
+            </div>
+          </div>
+          <button type="button" className="btn" disabled={pending} onClick={convert}>
+            {pending ? "Converting…" : "Convert"}
+          </button>
+          <p className="note">
+            The same matches, priced at {book.label}&apos;s current odds. A leg {book.label} does not list is dropped, not
+            swapped. Nothing is staked.
+          </p>
+        </div>
+      </section>
+
+      {result && !result.ok ? (
+        <div className="warn a">
+          <div>
+            <b>No new code</b>
+            {result.error}
+          </div>
+        </div>
+      ) : null}
+
+      {result?.ok && result.code ? (
+        <section>
+          <div className="card pad">
+            <span className="meta">{book.label} code</span>
+            <div className="code-line">{result.code}</div>
+            <div className="pair">
+              <button type="button" className="btn" onClick={() => copy(result.code ?? "")}>
+                Copy
               </button>
+              {result.shareUrl ? (
+                <a className="btn q wrap" href={result.shareUrl} target="_blank" rel="noreferrer">
+                  Open in {book.label}
+                </a>
+              ) : null}
             </div>
-            <div className="field">
-              <label htmlFor="converter-stake">Stake</label>
-              <div className="input">
-                <em>₦</em>
-                <input
-                  id="converter-stake"
-                  inputMode="numeric"
-                  value={formatWholeNairaInput(stake)}
-                  onChange={(event) => setStake(wholeNairaDigits(event.target.value))}
-                />
-              </div>
-            </div>
-            <div className="summary-head">
-              <span className="dim">Payout</span>
-              <b className="big">{ticket.combinedOdds && stakeValue ? formatNgn(payout(stakeValue, ticket.combinedOdds)) : "—"}</b>
-            </div>
-            <div>
-              <div className="kv">
-                <span className="dim">Combined odds</span>
-                <b>{ticket.combinedOdds ? formatOdds(ticket.combinedOdds) : "—"}</b>
-              </div>
-              <div className="kv">
-                <span className="dim">Profit</span>
-                <b className="pos">{ticket.combinedOdds && stakeValue ? formatNgn(profit(stakeValue, ticket.combinedOdds, true)) : "—"}</b>
-              </div>
-              <div className="kv">
-                <span className="dim">Needs to win at least</span>
-                <b>{ticket.breakEvenP ? `${formatPct(ticket.breakEvenP, 1)} of the time` : "—"}</b>
-              </div>
-            </div>
-            <p className="note">
-              {ticket.combinedOdds ? `To break even, this slip has to land about 1 time in ${timesIn(ticket.combinedOdds)}` : "Add a leg to price the slip"}
-            </p>
+            {note ? <p className="note">{note}</p> : null}
           </div>
+          {legs.length > 0 ? (
+            <div className="card">
+              {legs.map((leg, index) => (
+                <div className="row leg" key={`${index}-${leg.home}-${leg.away}-${leg.market}-${leg.pick}`}>
+                  <span className="leg-no mono dim">{index + 1}</span>
+                  <div className="grow">
+                    <b>
+                      {leg.home} v {leg.away}
+                    </b>
+                    <div className="meta">
+                      {leg.market}
+                      {leg.pick ? ` · ${leg.pick}` : ""}
+                    </div>
+                    <div className="nums">
+                      <div>
+                        <small>SportyBet</small>
+                        <b>{leg.sourceOdds ? formatOdds(leg.sourceOdds) : "—"}</b>
+                      </div>
+                      <div>
+                        <small>{book.label}</small>
+                        <b>{leg.targetOdds ? formatOdds(leg.targetOdds) : "—"}</b>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          <p className="note">
+            {result.dailyRemaining !== null && result.dailyRemaining !== undefined
+              ? `${result.dailyRemaining} conversions left today. `
+              : ""}
+            Odds move. Check the slip in {book.label} before you stake anything.
+          </p>
         </section>
-      </div>
+      ) : null}
     </div>
   );
 }
