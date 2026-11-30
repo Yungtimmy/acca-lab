@@ -2,20 +2,22 @@
 
 import { useState } from "react";
 import { formatOdds } from "@/lib/math/format";
-import { CONVERT_BOOKS, normalizeCode, type ConvertBook, type ConvertedLeg } from "@/lib/convert/betrelay";
+import { lagosDayLabel, lagosTime } from "@/lib/data/time";
+import { CONVERT_BOOKS, normalizeCode, type ConvertTarget } from "@/lib/convert/betloy";
+import type { DecodedLeg } from "@/lib/sportybet/decode";
 
 type Converted = {
   ok: boolean;
-  error?: string;
-  code?: string;
+  error?: string | null;
+  legs?: DecodedLeg[];
+  code?: string | null;
   shareUrl?: string | null;
-  legs?: ConvertedLeg[];
-  dailyRemaining?: number | null;
+  creditsRemaining?: number | null;
 };
 
 export function ConverterView() {
   const [code, setCode] = useState("");
-  const [to, setTo] = useState<ConvertBook>("betking");
+  const [to, setTo] = useState<ConvertTarget>("betking");
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<Converted | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -69,7 +71,7 @@ export function ConverterView() {
               <input
                 id="sporty-code"
                 value={code}
-                maxLength={20}
+                maxLength={12}
                 autoCapitalize="characters"
                 autoCorrect="off"
                 spellCheck={false}
@@ -101,22 +103,22 @@ export function ConverterView() {
             {pending ? "Converting…" : "Convert"}
           </button>
           <p className="note">
-            The same matches, priced at {book.label}&apos;s current odds. A leg {book.label} does not list is dropped, not
-            swapped. Nothing is staked.
+            Your SportyBet slip is read here first, so a bad code never spends a conversion. Each successful conversion
+            uses one of the ten free credits a month.
           </p>
         </div>
       </section>
 
-      {result && !result.ok ? (
+      {result?.error ? (
         <div className="warn a">
           <div>
-            <b>No new code</b>
+            <b>{result.code ? "Code made, but check it" : "No new code"}</b>
             {result.error}
           </div>
         </div>
       ) : null}
 
-      {result?.ok && result.code ? (
+      {result?.code ? (
         <section>
           <div className="card pad">
             <span className="meta">{book.label} code</span>
@@ -132,40 +134,50 @@ export function ConverterView() {
               ) : null}
             </div>
             {note ? <p className="note">{note}</p> : null}
+            <p className="note">
+              {result.creditsRemaining !== null && result.creditsRemaining !== undefined
+                ? `${result.creditsRemaining} conversions left this month. `
+                : ""}
+              Odds move. Check the slip in {book.label} before you stake anything.
+            </p>
           </div>
-          {legs.length > 0 ? (
-            <div className="card">
-              {legs.map((leg, index) => (
-                <div className="row leg" key={`${index}-${leg.home}-${leg.away}-${leg.market}-${leg.pick}`}>
-                  <span className="leg-no mono dim">{index + 1}</span>
-                  <div className="grow">
-                    <b>
-                      {leg.home} v {leg.away}
-                    </b>
-                    <div className="meta">
-                      {leg.market}
-                      {leg.pick ? ` · ${leg.pick}` : ""}
+        </section>
+      ) : null}
+
+      {legs.length > 0 ? (
+        <section>
+          <div className="card">
+            {legs.map((leg, index) => (
+              <div className="row leg" key={`${index}-${leg.home}-${leg.away}-${leg.market}-${leg.pick}`}>
+                <span className="leg-no mono dim">{index + 1}</span>
+                <div className="grow">
+                  <b>
+                    {leg.home} v {leg.away}
+                  </b>
+                  <div className="meta">
+                    {leg.kickoff ? `${lagosDayLabel(leg.kickoff)} ${lagosTime(leg.kickoff)} · ` : ""}
+                    {leg.market}
+                    {leg.pick ? ` · ${leg.pick}` : ""}
+                  </div>
+                  <div className="nums">
+                    <div>
+                      <small>SportyBet odds</small>
+                      <b>{leg.odds ? formatOdds(leg.odds) : "—"}</b>
                     </div>
-                    <div className="nums">
+                    {leg.competition ? (
                       <div>
-                        <small>SportyBet</small>
-                        <b>{leg.sourceOdds ? formatOdds(leg.sourceOdds) : "—"}</b>
+                        <small>League</small>
+                        <b>{leg.competition}</b>
                       </div>
-                      <div>
-                        <small>{book.label}</small>
-                        <b>{leg.targetOdds ? formatOdds(leg.targetOdds) : "—"}</b>
-                      </div>
-                    </div>
+                    ) : null}
                   </div>
                 </div>
-              ))}
-            </div>
-          ) : null}
+              </div>
+            ))}
+          </div>
           <p className="note">
-            {result.dailyRemaining !== null && result.dailyRemaining !== undefined
-              ? `${result.dailyRemaining} conversions left today. `
-              : ""}
-            Odds move. Check the slip in {book.label} before you stake anything.
+            {legs.length} {legs.length === 1 ? "leg" : "legs"} read from the code. Rebuilt prices on {book.label} can
+            differ, and a leg that book does not list will not be on the new code.
           </p>
         </section>
       ) : null}

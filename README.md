@@ -8,7 +8,7 @@ The screen is the v3 Betting Algo design: a dark matchday theme, IBM Plex Sans, 
 
 - Password gate. One shared `APP_PASSWORD`, stored as an httpOnly cookie signed with `APP_SESSION_SECRET`. Next.js 16 calls this layer `src/proxy.ts` (the renamed middleware). It sits in front of every route except `/login` and the cron ingest. Each API route checks the session again.
 - Build is the main screen: pick a kickoff-date window, pick SportyBet markets, set a target, and open a share code. The dates are filtered in Lagos time before the 12-fixture cap, so the default (today only) cannot drift into next week. The converter stays. Board, Log, and the slip page are gone.
-- Convert turns a SportyBet share code into the same slip on another book: BetKing, Bet9ja, MSport, 1xBet, Bangbet, or Football.com. BetRelay does the read, the fixture matching and the new booking code on its side, because the books block each other and block hosts outside Nigeria. The API key stays on the server. A leg the target book does not list is dropped, and the page lists what came back with both prices.
+- Convert turns a SportyBet share code into the same slip on another book: BetKing, Bet9ja, MSport, 1xBet, Bangbet, or Football.com. The SportyBet slip is read here first, so a bad code never spends a conversion. Betloy then matches the fixtures and mints the new code on its side, because the books block each other and block hosts outside Nigeria. The API key stays on the server. Its free tier is ten conversions a month. A leg the target book does not list is left off the new code, and the page lists every leg it read.
 - Maths in `src/lib/math`, on `decimal.js`. Odds and naira are not computed with binary floats. De-vig is multiplicative (proportional). Same-match legs are flagged and are not multiplied into a hit rate or EV. A negative-EV slip stays on screen, with the stake suggestion at ₦0.
 - Each ingest checks the free Odds API events list and requests odds only for leagues with a game in the next 48 hours. Lower leagues are pulled before the top four. Champions League, Europa League, and Conference League use the same match-day rule. Ligue 1 stays off. Three markets cost 3 credits per league; the pull stops near 450 credits so a few manual refreshes remain. The board shows the next 7 days. Extra markets are requested only when you open a fixture, and only if at least 4 credits remain.
 - A manual Refresh that does nothing when the last successful pull is under 18 hours old. A 429 waits once, then the rest of that pull is skipped.
@@ -37,11 +37,11 @@ Fill in at least:
 | `ODDS_API_KEY` | The Odds API free key |
 | `API_FOOTBALL_KEY` | API-Football free key (`x-apisports-key`) |
 | `CRON_SECRET` | Bearer token Vercel Cron sends to `/api/cron/ingest` |
-| `BETRELAY_API_KEY` | BetRelay key for the Convert page. Free tier is small (a handful a day) |
+| `BETLOY_API_KEY` | Betloy key for the Convert page. Free tier is ten conversions a month |
 | `BANKROLL_NGN` | Optional starting bankroll when settings are empty |
 | `API_FOOTBALL_SEASON` | Optional. Default follows the July–June season (November 2026 → `2026`) |
 
-Without the two API keys the app still runs, on example data. Without `BETRELAY_API_KEY` the Convert page says conversion is not set up. Without `DATABASE_URL` the board and the sample log still render, and a slip you save stays in this browser only.
+Without the two API keys the app still runs, on example data. Without `BETLOY_API_KEY` the Convert page still reads and lists the SportyBet slip, and says conversion is not set up. Without `DATABASE_URL` the board and the sample log still render, and a slip you save stays in this browser only.
 
 ```bash
 npm run db:migrate
