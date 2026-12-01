@@ -1,24 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { lagosDate, lagosDayLabel, lagosTime, shiftDate } from "@/lib/data/time";
 import { Decimal } from "@/lib/math/decimal";
 import { formatOdds, formatPct } from "@/lib/math/format";
 import { losesAbout, runningProducts, withoutWeakest } from "@/lib/sportybet/chance";
-import { MARKET_GROUPS, MARKETS, marketByKey, type LineChoice, type MarketKey } from "@/lib/sportybet/markets";
+import { BUILD_TABS, type BuildOutcome, type MarketKey } from "@/lib/sportybet/markets";
 import { BOOK_FAILURE, slipText } from "@/lib/sportybet/share";
-import { lagosDate, lagosDayLabel, lagosTime, shiftDate } from "@/lib/data/time";
-
-const TARGETS = ["5", "10", "20", "50"];
-const DEFAULT_MARKETS: MarketKey[] = ["1x2", "dc"];
-
-const LINES: Partial<Record<MarketKey, string[]>> = {
-  ou: ["0.5", "1.5", "2.5", "3.5", "4.5"],
-  fh_ou: ["0.5", "1.5", "2.5"],
-  corners_ou: ["8.5", "9.5", "10.5", "11.5"],
-  fh_corners_ou: ["3.5", "4.5", "5.5"],
-  asian_hcp: ["-1.5", "-0.5", "0.5", "1.5"],
-  euro_hcp: ["1:0", "0:1"],
-};
 
 type BuiltLeg = {
   eventId: string;
@@ -33,8 +21,9 @@ type BuiltLeg = {
   pick: string;
   odds: string;
   sharpP: string;
-  implied: string;
   fair?: boolean;
+  modeled?: boolean;
+  group: string;
 };
 
 type BuiltSlip = {
@@ -42,11 +31,11 @@ type BuiltSlip = {
   error?: string | null;
   blocked?: boolean;
   targetMet?: boolean;
-  withinBand?: boolean;
   combinedOdds?: string | null;
   hitChance?: string | null;
   breakEven?: string | null;
   ev?: string | null;
+  modeled?: boolean;
   legs?: BuiltLeg[];
   slip?: string;
 };
@@ -56,29 +45,29 @@ export function BuildView() {
   const lastDay = shiftDate(today, 14);
   const [fromDate, setFromDate] = useState(today);
   const [toDate, setToDate] = useState(today);
-  const [selected, setSelected] = useState<MarketKey[]>(DEFAULT_MARKETS);
-  const [lines, setLines] = useState<Partial<Record<MarketKey, LineChoice>>>({
-    ou: ["1.5", "2.5"],
-    corners_ou: "all",
-  });
+  const [tab, setTab] = useState(BUILD_TABS[1]?.id ?? BUILD_TABS[0].id);
+  const [selected, setSelected] = useState<string[]>(() => BUILD_TABS.flatMap((group) => group.outcomes.filter((outcome) => outcome.on).map((outcome) => outcome.id)));
   const [target, setTarget] = useState("10");
   const [maxLegs, setMaxLegs] = useState("6");
+  const [minSharp, setMinSharp] = useState("75");
   const [pending, setPending] = useState(false);
   const [slip, setSlip] = useState<BuiltSlip | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
+  const active = BUILD_TABS.find((group) => group.id === tab) ?? BUILD_TABS[0];
+  const chosen = useMemo(() => BUILD_TABS.flatMap((group) => group.outcomes.filter((outcome) => selected.includes(outcome.id))), [selected]);
   const legs = slip?.legs ?? [];
   const text = slip?.slip || (legs.length ? slipText(legs, slip?.combinedOdds ?? null) : "");
-  const lineMarkets = useMemo(() => MARKETS.filter((market) => selected.includes(market.key) && LINES[market.key]), [selected]);
-  const modeled = legs.filter(hasSharp);
-  const sharpProbs = modeled.map((leg) => Number(leg.sharpP));
+  const activeOn = active.outcomes.filter((outcome) => selected.includes(outcome.id)).length;
+  const modeledLegs = legs.filter(hasSharp);
+  const sharpProbs = modeledLegs.map((leg) => Number(leg.sharpP));
   const running = runningProducts(sharpProbs);
   let sharpCursor = 0;
   const runningByLeg = legs.map((leg) => (hasSharp(leg) ? running[sharpCursor++] : null));
   const whole = sharpProbs.length ? running[running.length - 1] : null;
-  const fullCoverage = legs.length > 0 && modeled.length === legs.length;
+  const fullCoverage = legs.length > 0 && modeledLegs.length === legs.length;
 
   function pickFrom(value: string) {
     if (!value) return;
@@ -92,18 +81,13 @@ export function BuildView() {
     if (value < fromDate) setFromDate(value);
   }
 
-  function toggle(key: MarketKey) {
-    setSelected((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key]));
+  function toggle(id: string) {
+    setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   }
 
-  function toggleLine(key: MarketKey, line: string) {
-    setLines((current) => {
-      const existing = current[key];
-      if (line === "all") return { ...current, [key]: "all" };
-      const list = existing === "all" || !existing ? [] : [...existing];
-      const next = list.includes(line) ? list.filter((item) => item !== line) : [...list, line];
-      return { ...current, [key]: next.length ? next : "all" };
-    });
+  function setActive(on: boolean) {
+    const ids = active.outcomes.map((outcome) => outcome.id);
+    setSelected((current) => (on ? [...new Set([...current, ...ids])] : current.filter((id) => !ids.includes(id))));
   }
 
   async function build() {
@@ -116,7 +100,15 @@ export function BuildView() {
       const response = await fetch("/api/sportybet/build", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ markets: selected, lines, targetOdds: target, maxLegs: Number(maxLegs) || 6, fromDate, toDate }),
+        body: JSON.stringify({
+          picks: chosen.map((outcome) => ({ marketKey: outcome.marketKey, outcomeId: outcome.outcomeId, line: outcome.line })),
+          targetOdds: target,
+          maxLegs: Number(maxLegs) || 12,
+          minSharp: Number(minSharp) > 0 ? Number(minSharp) / 100 : 0,
+          onePerMatch: true,
+          fromDate,
+          toDate,
+        }),
       });
       const built = ((await response.json().catch(() => null)) as BuiltSlip | null) ?? { ok: false, error: "The builder didn't answer." };
       setSlip(built);
@@ -146,104 +138,92 @@ export function BuildView() {
     }
   }
 
-  async function copy(value: string, message: string) {
+  async function copy(value: string) {
     await navigator.clipboard.writeText(value);
-    setNote(message);
+    setNote("Copied.");
   }
 
   return (
     <div className="stack page build-page">
       <section>
         <h1>Build</h1>
-        <p className="sub">Pick the markets, set a total, and open the slip in SportyBet. Nothing is staked.</p>
+        <p className="sub">Pick the outcomes you would take from any market. The builder fills the slip until it hits your target odds.</p>
       </section>
+
       <section>
-        <div className="card pad">
-          {MARKET_GROUPS.map((group) => (
-            <div className="field" key={group.id}>
-              <label>{group.label}</label>
-              <div className="chips" aria-label={group.label}>
-                {MARKETS.filter((market) => market.group === group.id).map((market) => (
-                  <button
-                    key={market.key}
-                    type="button"
-                    className={selected.includes(market.key) ? "chip on" : "chip"}
-                    aria-pressed={selected.includes(market.key)}
-                    onClick={() => toggle(market.key)}
-                  >
-                    {market.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-          {lineMarkets.map((market) => (
-            <div className="field" key={`${market.key}-lines`}>
-              <label>{market.label} line</label>
-              <div className="chips">
-                <button type="button" className={lines[market.key] === "all" ? "chip on" : "chip"} onClick={() => toggleLine(market.key, "all")}>
-                  All
-                </button>
-                {LINES[market.key]?.map((line) => {
-                  const on = lines[market.key] !== "all" && lines[market.key]?.includes(line);
-                  return (
-                    <button key={line} type="button" className={on ? "chip on" : "chip"} onClick={() => toggleLine(market.key, line)}>
-                      {line}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-          <div className="field">
-            <label>Match dates</label>
-            <div className="pair">
-              <div className="input">
-                <input
-                  type="date"
-                  aria-label="First match date"
-                  value={fromDate}
-                  min={today}
-                  max={lastDay}
-                  onChange={(event) => pickFrom(event.target.value)}
-                />
-              </div>
-              <div className="input">
-                <input
-                  type="date"
-                  aria-label="Last match date"
-                  value={toDate}
-                  min={fromDate}
-                  max={lastDay}
-                  onChange={(event) => pickTo(event.target.value)}
-                />
-              </div>
-            </div>
-            <p className="note">
-              {fromDate === toDate
-                ? `${lagosDayLabel(fromDate)} only, Lagos kickoff time.`
-                : `${lagosDayLabel(fromDate)} to ${lagosDayLabel(toDate)}, Lagos kickoff time.`}
-            </p>
+        <h2>
+          Markets <small>{chosen.length} picked</small>
+        </h2>
+        <div className="mt" role="tablist" aria-label="Markets">
+          {BUILD_TABS.map((group) => {
+            const count = group.outcomes.filter((outcome) => selected.includes(outcome.id)).length;
+            const on = group.id === active.id;
+            return (
+              <button key={group.id} type="button" role="tab" aria-selected={on} className={on ? "on" : ""} onClick={() => setTab(group.id)}>
+                {group.label}
+                {count > 0 ? <i>{count}</i> : null}
+              </button>
+            );
+          })}
+        </div>
+        <div className="card ol">
+          <div className="oh">
+            <b>{active.label}</b>
+            <button type="button" onClick={() => setActive(activeOn === 0)}>
+              {activeOn > 0 ? "Clear" : "Select all"}
+            </button>
           </div>
-          <div className="field">
-            <label htmlFor="target-odds">Target odds</label>
-            <div className="stepper">
-              <button type="button" aria-label="Lower target" onClick={() => setTarget(stepTarget(target, -1))}>
-                −
+          {active.outcomes.map((outcome) => (
+            <OutcomeRow key={outcome.id} outcome={outcome} on={selected.includes(outcome.id)} onToggle={() => toggle(outcome.id)} />
+          ))}
+          {active.modeled ? null : (
+            <p className="model-note">No model for {active.label.toLowerCase()} yet. These legs show odds and break-even only.</p>
+          )}
+        </div>
+        {chosen.length > 0 ? (
+          <div className="picked">
+            {chosen.map((outcome) => (
+              <button key={outcome.id} type="button" className="tag" onClick={() => toggle(outcome.id)}>
+                {outcome.label}
               </button>
-              <b id="target-odds">{formatOdds(target || "0")}</b>
-              <button type="button" aria-label="Raise target" onClick={() => setTarget(stepTarget(target, 1))}>
-                +
-              </button>
+            ))}
+          </div>
+        ) : null}
+      </section>
+
+      <section>
+        <h2>Slip rules</h2>
+        <div className="field">
+          <label>Match dates</label>
+          <div className="pair">
+            <div className="input">
+              <input type="date" aria-label="First match date" value={fromDate} min={today} max={lastDay} onChange={(event) => pickFrom(event.target.value)} />
             </div>
-            <div className="chips" aria-label="Target presets">
-              {TARGETS.map((value) => (
-                <button key={value} type="button" className={target === value ? "chip on" : "chip"} onClick={() => setTarget(value)}>
-                  {value}
-                </button>
-              ))}
+            <div className="input">
+              <input type="date" aria-label="Last match date" value={toDate} min={fromDate} max={lastDay} onChange={(event) => pickTo(event.target.value)} />
             </div>
           </div>
+          <p className="note">
+            {fromDate === toDate
+              ? `${lagosDayLabel(fromDate)} only, Lagos kickoff time.`
+              : `${lagosDayLabel(fromDate)} to ${lagosDayLabel(toDate)}, Lagos kickoff time.`}
+          </p>
+        </div>
+        <div className="field">
+          <label htmlFor="target-odds">Target odds</label>
+          <div className="step">
+            <button type="button" className="add" aria-label="Lower target" onClick={() => setTarget(stepTarget(target, -1))}>
+              −
+            </button>
+            <div className="input" id="target-odds">
+              {formatOdds(target || "0")}
+            </div>
+            <button type="button" className="add" aria-label="Raise target" onClick={() => setTarget(stepTarget(target, 1))}>
+              +
+            </button>
+          </div>
+        </div>
+        <div className="pair">
           <div className="field">
             <label>Max legs</label>
             <div className="chips" aria-label="Max legs">
@@ -254,27 +234,27 @@ export function BuildView() {
               ))}
             </div>
           </div>
-          <button type="button" className="btn" disabled={pending || selected.length === 0} onClick={build}>
-            {pending ? "Building…" : "Build"}
-          </button>
-        </div>
-      </section>
-
-      {slip?.error ? (
-        <div className="warn a">
-          <div>
-            <b>{slip.blocked ? "SportyBet blocked this network" : "No slip"}</b>
-            {slip.error}
+          <div className="field">
+            <label htmlFor="min-sharp">Min sharp chance</label>
+            <div className="input">
+              <input id="min-sharp" inputMode="numeric" value={minSharp} onChange={(event) => setMinSharp(event.target.value.replace(/[^\d]/g, "").slice(0, 2))} />
+              <em>%</em>
+            </div>
           </div>
         </div>
-      ) : null}
+        <button type="button" className="btn" disabled={pending || chosen.length === 0} onClick={build}>
+          {pending ? "Building…" : "Build slip"}
+        </button>
+      </section>
+
+      {slip?.error ? <p className="note">{slip.blocked ? "SportyBet blocked this network. Copy the slip once prices load." : slip.error}</p> : null}
 
       {legs.length > 0 ? (
         <section>
           <h2>Your slip</h2>
           <div className="card sc">
             <div className="sch">
-              <span>{fullCoverage ? "Chance this slip wins" : `Chance covers ${modeled.length} of ${legs.length} legs`}</span>
+              <span>{fullCoverage ? "Chance this slip wins" : `Chance covers ${modeledLegs.length} of ${legs.length} legs`}</span>
               <span className="mono">{legs.length === 1 ? "1 leg" : `${legs.length} legs`}</span>
             </div>
             {whole !== null ? (
@@ -310,14 +290,14 @@ export function BuildView() {
             ) : null}
             {fullCoverage && whole !== null ? (
               <p className="wn">{chanceSentence(sharpProbs, whole)}</p>
-            ) : modeled.length > 0 ? (
+            ) : modeledLegs.length > 0 ? (
               <p className="wn">The other legs have no sharp chance, so they are left out of this figure.</p>
             ) : null}
             {slip?.targetMet === false ? <p className="note">No combination reached the target within the leg cap.</p> : null}
           </div>
           <div className="card">
             {legs.map((leg, index) => (
-              <div className="leg" key={`${leg.eventId}-${leg.marketId}-${leg.outcomeId}-${index}`}>
+              <div className="leg" key={`${leg.eventId}-${leg.outcomeId}-${leg.specifier ?? ""}-${index}`}>
                 <div className="t">
                   <b>{leg.pick}</b>
                   <span className="mono">{formatOdds(leg.odds)}</span>
@@ -326,86 +306,63 @@ export function BuildView() {
                   {leg.home} v {leg.away} · {lagosDayLabel(leg.kickoff)} {lagosTime(leg.kickoff)}
                 </div>
                 <div className="p">
-                  <span className="tag">{groupLabel(leg.marketKey)}</span>
-                  {hasSharp(leg) ? <span className="tag g">{formatPct(leg.sharpP, 0)} sharp</span> : <span className="tag">Break-even {formatPct(new Decimal(1).div(leg.odds), 0)}</span>}
-                  {runningByLeg[index] != null ? <span className="drop">slip {Math.round(runningByLeg[index] * 100)}%</span> : null}
+                  <span className="tag">{leg.group}</span>
+                  {hasSharp(leg) ? (
+                    <span className="tag g">{formatPct(leg.sharpP, 0)} sharp</span>
+                  ) : (
+                    <span className="tag">Break-even {formatPct(new Decimal(1).div(leg.odds), 0)}</span>
+                  )}
+                  {runningByLeg[index] != null ? <span className="drop">slip {Math.round((runningByLeg[index] as number) * 100)}%</span> : null}
                 </div>
               </div>
             ))}
           </div>
-        </section>
-      ) : null}
-
-      {code ? (
-        <section>
-          <div className="card pad">
-            <span className="meta">SportyBet code</span>
-            <div className="code-line">{code}</div>
-            <div className="pair">
-              <button type="button" className="btn" onClick={() => copy(code, "Code copied.")}>
-                Copy
-              </button>
-              {link ? (
-                <a className="btn q wrap" href={link} target="_blank" rel="noreferrer">
-                  Open in SportyBet
-                </a>
-              ) : null}
-            </div>
-          </div>
-        </section>
-      ) : null}
-
-      {note && !code ? (
-        <div className="warn a">
-          <div>
-            <b>No code</b>
-            {note}
-          </div>
-        </div>
-      ) : null}
-
-      {text ? (
-        <section>
-          <div className="card pad">
-            <div className="slip-copy">
-              {text.split("\n").map((line, index) => (
-                <div key={`${index}-${line}`}>{line}</div>
-              ))}
-            </div>
-            <button type="button" className="btn q" onClick={() => copy(text, "Slip copied.")}>
+          <div className="pair">
+            <button type="button" className="btn q" onClick={() => copy(text)}>
               Copy slip
             </button>
+            {link ? (
+              <a className="btn" href={link} target="_blank" rel="noreferrer">
+                Open in SportyBet
+              </a>
+            ) : (
+              <button type="button" className="btn" disabled>
+                Open in SportyBet
+              </button>
+            )}
           </div>
-          {note && code ? <p className="note">{note}</p> : null}
+          {code ? <p className="meta">SportyBet code {code}</p> : null}
+          {note ? <p className="note">{note}</p> : null}
         </section>
       ) : null}
+      <p className="note">For one person. Not betting advice, and no result is guaranteed. 18+</p>
     </div>
   );
 }
 
 function hasSharp(leg: BuiltLeg): boolean {
   const chance = Number(leg.sharpP);
-  return leg.fair !== false && chance > 0 && chance < 1;
+  const marked = leg.fair ?? leg.modeled;
+  return marked !== false && chance > 0 && chance < 1;
 }
 
-function groupLabel(key: MarketKey): string {
-  const group = marketByKey(key)?.group;
-  if (group === "result") return "Main";
-  if (group === "goals") return "Goals";
-  if (group === "handicap") return "Handicap";
-  if (group === "corners") return "Corners";
-  if (group === "half") return "1st half";
-  return "Market";
-}
-
-function chanceSentence(probs: number[], whole: number): string {
-  const lose = losesAbout(whole);
+function chanceSentence(probs: number[], slipChance: number): string {
+  const lose = losesAbout(slipChance);
   const added = probs.length > 1 ? " Each leg you add cuts the chance." : "";
   if (probs.length < 2) return `${lose}${added}`;
   const drop = probs.length >= 3 ? 2 : 1;
   const left = withoutWeakest(probs, drop);
   const which = drop === 2 ? "two weakest legs" : "weakest leg";
   return `${lose}${added} Removing the ${which} takes it to ${Math.round(left * 100)}%.`;
+}
+
+function OutcomeRow({ outcome, on, onToggle }: { outcome: BuildOutcome; on: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className={on ? "o on" : "o"} aria-pressed={on} onClick={onToggle}>
+      <i className="bx" />
+      <span>{outcome.label}</span>
+    </button>
+  );
 }
 
 function stepTarget(current: string, delta: number): string {
