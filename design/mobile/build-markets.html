@@ -1,0 +1,71 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=390"><link rel="stylesheet" href="m.css">
+<style>
+.mk{padding:0}
+.mk .g{padding:14px 16px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.mk .g:first-child{border-top:0}
+.mk .gh{display:flex;justify-content:space-between;align-items:center}
+.mk .gh b{font:500 15px var(--sans)}
+.mk .gh small{font:400 12px var(--mono);color:var(--t3)}
+.wrap{display:flex;flex-wrap:wrap;gap:8px}
+.chip.on{background:var(--t1);color:var(--bg)}
+.chip.part{border-style:dashed}
+.lines{display:flex;align-items:center;gap:8px;font:400 12px var(--mono);color:var(--t3)}
+.lines .ln{height:26px;min-width:40px;padding:0 8px;border-radius:6px;border:1px solid var(--line2);display:grid;place-items:center;color:var(--t2)}
+.lines .ln.on{background:var(--raised);color:var(--t1);border-color:var(--t2)}
+.sw{width:40px;height:24px;border-radius:12px;background:var(--t1);position:relative;flex:none}
+.sw::after{content:"";position:absolute;right:3px;top:3px;width:18px;height:18px;border-radius:9px;background:var(--bg)}
+.step{display:flex;align-items:center;gap:8px}
+.step .input{flex:1;justify-content:center;font-size:20px}
+.step .add{width:44px;height:44px;border-radius:10px}
+.leg{padding:14px 16px;border-top:1px solid var(--line)}
+.leg:first-child{border-top:0}
+.leg .t{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.leg .t b{font-weight:500;font-size:15px}
+.leg .s{font-size:12px;color:var(--t3);margin-top:2px}
+.leg .p{display:flex;align-items:center;gap:8px;margin-top:8px}
+.cov{font:400 12px var(--mono);color:var(--t3);display:flex;flex-direction:column;gap:6px}
+.cov div{display:flex;justify-content:space-between}
+</style></head><body>
+<header class="top"><div class="wm"><i>BA</i>Betting Algo</div><span class="meta">Odds 07:00 WAT</span></header>
+<main>
+<section><div><h1>Build</h1><p class="sub">Tick every market you'd take. The builder picks the legs with the best sharp chance until it reaches your target.</p></div></section>
+
+<section><h2>Markets <small>9 of 14 on</small></h2>
+<div class="chips"><span class="chip">Safe only</span><span class="chip on">Everything</span><span class="chip">Goals</span><span class="chip">Corners & cards</span><span class="chip">Clear</span></div>
+<div class="card mk">
+ <div class="g"><div class="gh"><b>Result</b><small>3 of 3</small></div><div class="wrap"><span class="chip on">1X2</span><span class="chip on">Double chance</span><span class="chip on">Draw no bet</span></div></div>
+ <div class="g"><div class="gh"><b>Goals</b><small>3 of 4</small></div><div class="wrap"><span class="chip on">Over / Under</span><span class="chip on">Both teams score</span><span class="chip on">Team goals</span><span class="chip">Exact goals</span></div>
+  <div class="lines">Lines <span class="ln">0.5</span><span class="ln on">1.5</span><span class="ln on">2.5</span><span class="ln">3.5</span><span class="ln">4.5</span></div></div>
+ <div class="g"><div class="gh"><b>Handicap</b><small>1 of 2</small></div><div class="wrap"><span class="chip on">Asian handicap</span><span class="chip">European handicap</span></div></div>
+ <div class="g"><div class="gh"><b>Corners</b><small>2 of 3</small></div><div class="wrap"><span class="chip on">Total corners</span><span class="chip on">Corner handicap</span><span class="chip">First corner</span></div>
+  <div class="lines">Lines <span class="ln">7.5</span><span class="ln on">8.5</span><span class="ln on">9.5</span><span class="ln">10.5</span></div></div>
+ <div class="g"><div class="gh"><b>Cards</b><small>0 of 1</small></div><div class="wrap"><span class="chip">Total cards</span></div></div>
+ <div class="g"><div class="gh"><b>Half time</b><small>0 of 1</small></div><div class="wrap"><span class="chip">1st half result</span></div></div>
+</div></section>
+
+<section><h2>Slip rules</h2>
+<div class="field"><label>Target odds</label><div class="step"><span class="add">−</span><span class="input">8.00</span><span class="add">+</span></div></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+ <div class="field"><label>Max legs</label><div class="input">12</div></div>
+ <div class="field"><label>Min sharp chance</label><div class="input">75<em>%</em></div></div></div>
+<div class="card"><div class="row"><div style="flex:1"><b style="font-weight:500">One leg per match</b><div class="note">Stops two markets from the same game, which rise and fall together</div></div><span class="sw"></span></div></div>
+<button class="btn">Build slip</button>
+</section>
+
+<section><h2>Your slip <span class="ex">Example data</span></h2>
+<div class="card">
+ <div class="leg"><div class="t"><b>Over 8.5 corners</b><span class="mono">1.40</span></div><div class="s">Arsenal v Brentford · Sat 16:00</div><div class="p"><span class="tag">Corners</span><span class="tag g">81% sharp</span></div></div>
+ <div class="leg"><div class="t"><b>Man City −1 (Asian)</b><span class="mono">1.62</span></div><div class="s">Man City v Fulham · Sat 16:00</div><div class="p"><span class="tag">Handicap</span><span class="tag g">78% sharp</span></div></div>
+ <div class="leg"><div class="t"><b>Both teams score</b><span class="mono">1.55</span></div><div class="s">Dortmund v Leverkusen · Sat 18:30</div><div class="p"><span class="tag">Goals</span><span class="tag g">76% sharp</span></div></div>
+ <div class="leg"><div class="t"><b>Napoli or draw</b><span class="mono">1.22</span></div><div class="s">Sassuolo v Napoli · Sun 15:00</div><div class="p"><span class="tag">Result</span><span class="tag g">88% sharp</span></div></div>
+ <div class="leg"><div class="t"><b>Over 1.5 goals</b><span class="mono">1.25</span></div><div class="s">Everton v Liverpool · Sun 17:30</div><div class="p"><span class="tag">Goals</span><span class="tag g">84% sharp</span></div></div>
+ <div class="leg"><div class="t"><b>Real Sociedad DNB</b><span class="mono">1.48</span></div><div class="s">Real Sociedad v Sevilla · Sun 21:00</div><div class="p"><span class="tag">Result</span><span class="tag g">77% sharp</span></div></div>
+</div>
+<div class="card" style="padding:14px 16px"><div class="kv"><span>Combined odds</span><b>7.93</b></div><div class="kv"><span>Legs</span><b>6</b></div></div>
+<div class="cov"><div><span>Markets found today</span><span></span></div><div><span>Result, goals</span><span>19 of 19 matches</span></div><div><span>Handicap</span><span>14 of 19</span></div><div><span>Corners</span><span>9 of 19</span></div></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><button class="btn q">Copy slip</button><button class="btn">Open in SportyBet</button></div>
+</section>
+<p class="note">For one person. Not betting advice, and no result is guaranteed. 18+</p>
+</main>
+<nav class="tabs"><a><svg class="i" viewBox="0 0 24 24" style="width:20px;height:20px"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Home</a><a class="on"><svg class="i" viewBox="0 0 24 24" style="width:20px;height:20px"><path d="M12 3v18"/><path d="M3 12h18"/></svg>Build</a><a><svg class="i" viewBox="0 0 24 24" style="width:20px;height:20px"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>Slip</a></nav>
+</body></html>

@@ -10,6 +10,7 @@ export type OutcomeQuote = {
   side: string;
   sharpP: string;
   odds: string;
+  marketKey?: string;
   /** Lower numbers are the lower European leagues and are preferred when chances tie. */
   leagueRank?: number;
 };
@@ -40,6 +41,7 @@ export type OptimizeResult = {
 type Item = {
   matchId: string;
   side: string;
+  marketKey: string;
   sharpP: number;
   odds: number;
   edge: number;
@@ -65,15 +67,22 @@ type Half = {
  */
 export function optimizeSlip(
   matches: OptimizeMatch[],
-  input: { targetOdds: string; maxLegs?: number | null },
+  input: { targetOdds: string; maxLegs?: number | null; minSharp?: number | null; onePerMatch?: boolean },
 ): OptimizeResult {
   const target = D(input.targetOdds);
   if (target.lte(1)) return emptyResult();
   const maxLegs = clampLegs(input.maxLegs);
+  const minSharp = input.minSharp ?? 0;
+  const onePerMatch = input.onePerMatch !== false;
   const hi = target.mul(new Decimal(1).plus(ODDS_BAND));
-  const chosen = matches
-    .map((match) => bestSide(match, target, maxLegs))
-    .filter((item): item is Item => item !== null);
+  const chosen = matches.flatMap((match) => {
+    const first = bestSide(match, target, maxLegs, minSharp);
+    if (!first) return [];
+    if (onePerMatch) return [first];
+    const rest = { ...match, outcomes: match.outcomes.filter((outcome) => outcome.marketKey !== first.marketKey) };
+    const second = bestSide(rest, target, maxLegs, minSharp);
+    return second ? [first, second] : [first];
+  });
   const pool = capPool(chosen);
   const band = search(pool, maxLegs, {
     accept: (logOdds) => logOdds >= Math.log(Number(target.toString())) - 1e-8 && logOdds <= Math.log(Number(hi.toString())) + 1e-8,
@@ -103,16 +112,18 @@ export function optimizeSlip(
   return priceLegs(picked.items, target, hi);
 }
 
-function bestSide(match: OptimizeMatch, target: Decimal, maxLegs: number): Item | null {
+function bestSide(match: OptimizeMatch, target: Decimal, maxLegs: number, minSharp = 0): Item | null {
   const valid: Item[] = [];
   for (const outcome of match.outcomes) {
     if (!/^\d+(\.\d+)?$/.test(outcome.sharpP) || !/^\d+(\.\d+)?$/.test(outcome.odds)) continue;
     const sharpP = Number(outcome.sharpP);
     const odds = Number(outcome.odds);
     if (!Number.isFinite(sharpP) || !Number.isFinite(odds) || sharpP <= 0 || sharpP >= 1 || odds <= 1) continue;
+    if (sharpP + 1e-9 < minSharp) continue;
     valid.push({
       matchId: match.matchId,
       side: outcome.side,
+      marketKey: outcome.marketKey ?? outcome.side,
       sharpP,
       odds,
       edge: sharpP * odds,

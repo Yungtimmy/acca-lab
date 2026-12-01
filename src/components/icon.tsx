@@ -79,10 +79,8 @@ const ICONS = {
   ),
   build: (
     <>
-      <path d="M4 7h10" />
-      <path d="M4 12h10" />
-      <path d="M4 17h6" />
-      <path d="m15 15 2 2 4-4" />
+      <path d="M12 3v18" />
+      <path d="M3 12h18" />
     </>
   ),
 } satisfies Record<string, ReactNode>;

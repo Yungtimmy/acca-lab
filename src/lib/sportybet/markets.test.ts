@@ -37,6 +37,19 @@ describe("SportyBet market mapping", () => {
     expect(legs.find((leg) => leg.marketId === "18")?.impliedP).toBe((1 / 1.72).toFixed(6));
   });
 
+  it("reads cards, corner handicap, and exact goals from the ids on the event", () => {
+    const legs = legsFromEvent(
+      [
+        { id: "139", status: 0, specifier: "total=3.5", outcomes: [{ id: "12", desc: "Over 3.5", odds: "1.80", isActive: 1 }] },
+        { id: "165", status: 0, specifier: "hcp=-1.5", outcomes: [{ id: "1714", desc: "Home (-1.5)", odds: "1.90", isActive: 1 }] },
+        { id: "21", status: 0, specifier: "variant=sr:exact_goals:6+", outcomes: [{ id: "sr:exact_goals:6+:70", desc: "2", odds: "3.40", isActive: 1 }] },
+      ],
+      ["cards", "corner_hcp", "exact"],
+    );
+    expect(legs.map((leg) => leg.marketId)).toEqual(["139", "165", "21"]);
+    expect(legs[2].outcomeId).toBe("sr:exact_goals:6+:70");
+  });
+
   it("only allows share ids that the event catalogue uses", () => {
     expect(isAllowedShare("10", "9", null)).toBe(true);
     expect(isAllowedShare("18", "12", "total=2.5")).toBe(true);

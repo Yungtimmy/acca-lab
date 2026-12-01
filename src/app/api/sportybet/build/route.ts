@@ -6,7 +6,7 @@ import { lagosDate } from "@/lib/data/time";
 import { deriveDoubleChance } from "@/lib/math/devig";
 import { fetchEventMarkets, fetchListed, SportyHttpError, type ListedEvent } from "@/lib/sportybet/catalog";
 import { sameTeam } from "@/lib/sportybet/names";
-import { isMarketKey, legsFromEvent, type LineChoice, type MarketKey, type Offer } from "@/lib/sportybet/markets";
+import { isMarketKey, legsFromEvent, marketByKey, marketHasModel, type LineChoice, type MarketKey, type Offer } from "@/lib/sportybet/markets";
 import { MAX_LEGS_CAP, optimizeSlip } from "@/lib/sportybet/optimize";
 import { slipText } from "@/lib/sportybet/share";
 import { sportyTournamentId } from "@/lib/sportybet/tournaments";
@@ -27,6 +27,8 @@ export async function POST(request: Request) {
     maxLegs?: number | null;
     fromDate?: string;
     toDate?: string;
+    minSharp?: number | null;
+    onePerMatch?: boolean;
   } | null;
   const markets = (body?.markets ?? []).filter(isMarketKey);
   if (markets.length === 0) return NextResponse.json({ ok: false, error: "Pick at least one market." }, { status: 400 });
@@ -106,12 +108,13 @@ export async function POST(request: Request) {
       matchId: event.eventId,
       outcomes: offers.map((offer) => ({
         side: offerKey(offer),
+        marketKey: offer.marketKey,
         sharpP: offer.impliedP,
         odds: offer.odds,
         leagueRank: event.leagueRank,
       })),
     })),
-    { targetOdds, maxLegs: body?.maxLegs ?? null },
+    { targetOdds, maxLegs: body?.maxLegs ?? null, minSharp: body?.minSharp ?? 0, onePerMatch: body?.onePerMatch !== false },
   );
   const byEvent = new Map(prepared.map((item) => [item.event.eventId, item]));
   const legs = optimized.legs.flatMap((leg) => {
@@ -132,10 +135,14 @@ export async function POST(request: Request) {
         pick: offer.pick,
         odds: leg.odds,
         sharpP: leg.sharpP,
+        modeled: marketHasModel(offer.marketKey),
+        group: groupOf(offer.marketKey),
         implied: offer.impliedP === leg.sharpP ? "implied" : "sharp 1X2",
       },
     ];
   });
+  const modeledSlip = legs.length > 0 && legs.every((leg) => leg.modeled);
+  const coverage = coverageOf(prepared, markets);
   return NextResponse.json({
     ok: legs.length > 0,
     blocked,
@@ -143,12 +150,33 @@ export async function POST(request: Request) {
     targetMet: optimized.targetMet,
     withinBand: optimized.withinBand,
     combinedOdds: optimized.combinedOdds,
-    hitChance: optimized.hitChance,
+    hitChance: modeledSlip ? optimized.hitChance : null,
     breakEven: optimized.breakEven,
-    ev: optimized.ev,
+    ev: modeledSlip ? optimized.ev : null,
+    modeled: modeledSlip,
+    coverage,
     legs,
     slip: slipText(legs, optimized.combinedOdds),
   });
+}
+
+function groupOf(key: MarketKey): string {
+  return marketByKey(key)?.group ?? "half";
+}
+
+function coverageOf(
+  prepared: Array<{ event: { eventId: string }; offers: Offer[] }>,
+  selected: MarketKey[],
+): Array<{ group: string; found: number; looked: number }> {
+  const looked = prepared.length;
+  const groups = ["result", "goals", "handicap", "corners", "cards", "half"] as const;
+  return groups
+    .filter((group) => selected.some((key) => groupOf(key) === group))
+    .map((group) => ({
+      group,
+      looked,
+      found: prepared.filter((row) => row.offers.some((offer) => groupOf(offer.marketKey) === group)).length,
+    }));
 }
 
 function isLagosDay(value: string): boolean {
