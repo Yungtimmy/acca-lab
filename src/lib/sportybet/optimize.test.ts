@@ -56,4 +56,34 @@ describe("optimizeSlip", () => {
     expect(fromA[0].side).toBe("12");
     expect(new Set(result.legs.map((leg) => leg.matchId)).size).toBe(result.legs.length);
   });
+
+  it("uses the fewest legs that clear the target", () => {
+    const result = optimizeSlip(
+      [
+        match("long-a", "1X", "0.40", "4.00"),
+        match("long-b", "1X", "0.55", "2.50"),
+        match("short-a", "1X", "0.70", "2.16"),
+        match("short-b", "1X", "0.70", "2.16"),
+        match("short-c", "1X", "0.70", "2.16"),
+      ],
+      { targetOdds: "10", maxLegs: 6 },
+    );
+    expect(result.targetMet).toBe(true);
+    expect(result.legs).toHaveLength(2);
+    expect(result.legs.map((leg) => leg.matchId).sort()).toEqual(["long-a", "long-b"]);
+  });
+
+  it("keeps at most two legs from one league", () => {
+    const tagged = (id: string, leagueId: string): OptimizeMatch => ({
+      matchId: id,
+      outcomes: [{ side: "1X", sharpP: "0.70", odds: "2.20", leagueId }],
+    });
+    const result = optimizeSlip(
+      [tagged("c1", "championship"), tagged("c2", "championship"), tagged("c3", "championship"), tagged("e1", "epl")],
+      { targetOdds: "10", maxLegs: 6 },
+    );
+    const championship = result.legs.filter((leg) => leg.matchId.startsWith("c"));
+    expect(championship.length).toBeLessThanOrEqual(2);
+    expect(result.legs.some((leg) => leg.matchId === "e1")).toBe(true);
+  });
 });

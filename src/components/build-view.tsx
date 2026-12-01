@@ -9,7 +9,7 @@ import { lagosDate, lagosDayLabel, lagosTime, shiftDate } from "@/lib/data/time"
 import { breakEvenTone } from "@/lib/ui/present";
 
 const TARGETS = ["5", "10", "20", "50"];
-const DEFAULT_MARKETS: MarketKey[] = ["dc", "ou", "corners_ou"];
+const DEFAULT_MARKETS: MarketKey[] = ["1x2", "dc"];
 
 const LINES: Partial<Record<MarketKey, string[]>> = {
   ou: ["0.5", "1.5", "2.5", "3.5", "4.5"],
@@ -34,6 +34,7 @@ type BuiltLeg = {
   odds: string;
   sharpP: string;
   implied: string;
+  fair?: boolean;
 };
 
 type BuiltSlip = {
@@ -61,6 +62,7 @@ export function BuildView() {
     corners_ou: "all",
   });
   const [target, setTarget] = useState("10");
+  const [maxLegs, setMaxLegs] = useState("6");
   const [pending, setPending] = useState(false);
   const [slip, setSlip] = useState<BuiltSlip | null>(null);
   const [code, setCode] = useState<string | null>(null);
@@ -108,7 +110,7 @@ export function BuildView() {
       const response = await fetch("/api/sportybet/build", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ markets: selected, lines, targetOdds: target, maxLegs: 12, fromDate, toDate }),
+        body: JSON.stringify({ markets: selected, lines, targetOdds: target, maxLegs: Number(maxLegs) || 6, fromDate, toDate }),
       });
       const built = ((await response.json().catch(() => null)) as BuiltSlip | null) ?? { ok: false, error: "The builder didn't answer." };
       setSlip(built);
@@ -236,6 +238,12 @@ export function BuildView() {
               ))}
             </div>
           </div>
+          <div className="field">
+            <label htmlFor="max-legs">Max legs</label>
+            <div className="input">
+              <input id="max-legs" inputMode="numeric" value={maxLegs} onChange={(event) => setMaxLegs(event.target.value.replace(/[^\d]/g, "").slice(0, 2))} />
+            </div>
+          </div>
           <button type="button" className="btn" disabled={pending || selected.length === 0} onClick={build}>
             {pending ? "Building…" : "Build"}
           </button>
@@ -270,8 +278,8 @@ export function BuildView() {
                       <b>{formatOdds(leg.odds)}</b>
                     </div>
                     <div>
-                      <small>Chance</small>
-                      <b>{formatPct(leg.sharpP, 1)}</b>
+                      <small>{leg.fair === false ? "Break-even" : "Fair chance"}</small>
+                      <b>{leg.fair === false ? formatPct(new Decimal(1).div(leg.odds), 1) : formatPct(leg.sharpP, 1)}</b>
                     </div>
                   </div>
                 </div>
@@ -284,7 +292,7 @@ export function BuildView() {
               <b>{slip?.combinedOdds ? formatOdds(slip.combinedOdds) : "—"}</b>
             </div>
             <div className="kv">
-              <span>Hit chance</span>
+              <span>Fair hit chance</span>
               <b className={tone === "none" ? undefined : tone}>{slip?.hitChance ? formatPct(slip.hitChance, 1) : "—"}</b>
             </div>
             <div className="kv">
@@ -292,7 +300,7 @@ export function BuildView() {
               <b>{slip?.breakEven ? formatPct(slip.breakEven, 1) : "—"}</b>
             </div>
             <div className="kv">
-              <span>EV</span>
+              <span>Expected return</span>
               <b className={tone === "none" ? undefined : tone}>{slip?.ev ? `${formatPoints(new Decimal(slip.ev).mul(100))}%` : "—"}</b>
             </div>
             {slip?.targetMet === false ? <p className="note">No combination reached the target within the leg cap.</p> : null}

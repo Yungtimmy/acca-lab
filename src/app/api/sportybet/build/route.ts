@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/api-auth";
 import { loadBoard } from "@/lib/data/load";
-import { LEAGUES } from "@/lib/data/leagues";
+import { LEAGUES, type LeagueTier } from "@/lib/data/leagues";
 import { lagosDate } from "@/lib/data/time";
 import { deriveDoubleChance } from "@/lib/math/devig";
 import { fetchEventMarkets, fetchListed, SportyHttpError, type ListedEvent } from "@/lib/sportybet/catalog";
+import { reviewCandidate, sideOf } from "@/lib/sportybet/gates";
 import { sameTeam } from "@/lib/sportybet/names";
 import { isMarketKey, legsFromEvent, type LineChoice, type MarketKey, type Offer } from "@/lib/sportybet/markets";
-import { MAX_LEGS_CAP, optimizeSlip } from "@/lib/sportybet/optimize";
+import { DEFAULT_MAX_LEGS, MAX_LEGS_CAP, optimizeSlip } from "@/lib/sportybet/optimize";
+import { recordBuildSlip } from "@/lib/sportybet/results";
 import { slipText } from "@/lib/sportybet/share";
 import { sportyTournamentId } from "@/lib/sportybet/tournaments";
 
@@ -83,7 +85,7 @@ export async function POST(request: Request) {
   }
 
   const sharp = await sharpIndex();
-  const prepared: Array<{ event: (typeof listed)[number]; offers: Offer[] }> = [];
+  const prepared: Array<{ event: (typeof listed)[number]; offers: PricedOffer[] }> = [];
   let cursor = 0;
   async function worker() {
     while (cursor < listed.length) {
@@ -92,7 +94,7 @@ export async function POST(request: Request) {
       const event = listed[index];
       try {
         const marketsOnEvent = await fetchEventMarkets(event.eventId);
-        const offers = applySharp(legsFromEvent(marketsOnEvent, markets, body?.lines ?? {}), event, sharp);
+        const offers = acceptedOffers(legsFromEvent(marketsOnEvent, markets, body?.lines ?? {}), event, sharp, markets);
         if (offers.length) prepared.push({ event, offers });
       } catch (error) {
         if (error instanceof SportyHttpError && (error.status === 403 || error.status === 401)) blocked = true;
@@ -109,9 +111,12 @@ export async function POST(request: Request) {
         sharpP: offer.impliedP,
         odds: offer.odds,
         leagueRank: event.leagueRank,
+        leagueId: event.leagueId,
+        kickoffMs: event.kickoffMs,
+        fair: offer.fair,
       })),
     })),
-    { targetOdds, maxLegs: body?.maxLegs ?? null },
+    { targetOdds, maxLegs: body?.maxLegs ?? DEFAULT_MAX_LEGS },
   );
   const byEvent = new Map(prepared.map((item) => [item.event.eventId, item]));
   const legs = optimized.legs.flatMap((leg) => {
@@ -132,10 +137,33 @@ export async function POST(request: Request) {
         pick: offer.pick,
         odds: leg.odds,
         sharpP: leg.sharpP,
-        implied: offer.impliedP === leg.sharpP ? "implied" : "sharp 1X2",
+        implied: offer.fair ? "sharp 1X2" : "implied",
+        fair: offer.fair,
       },
     ];
   });
+  if (legs.length > 0) {
+    await recordBuildSlip({
+      targetOdds,
+      combinedOdds: optimized.combinedOdds,
+      fairHit: optimized.hitChance,
+      expectedReturn: optimized.ev,
+      legs: legs.map((leg) => ({
+        eventId: leg.eventId,
+        leagueId: byEvent.get(leg.eventId)?.event.leagueId ?? "",
+        home: leg.home,
+        away: leg.away,
+        kickoff: leg.kickoff,
+        marketKey: leg.marketKey,
+        outcomeId: leg.outcomeId,
+        specifier: leg.specifier,
+        pick: leg.pick,
+        odds: leg.odds,
+        fairP: leg.fair ? leg.sharpP : null,
+        side: sideOf(leg.marketKey, leg.outcomeId),
+      })),
+    }).catch(() => undefined);
+  }
   return NextResponse.json({
     ok: legs.length > 0,
     blocked,
@@ -189,19 +217,58 @@ async function sharpIndex(): Promise<Sharp1x2[]> {
   return index;
 }
 
-function applySharp(offers: Offer[], event: ListedEvent, sharp: Sharp1x2[]): Offer[] {
+type PricedOffer = Offer & {
+  fair: boolean;
+  homeP: string | null;
+  drawP: string | null;
+  awayP: string | null;
+};
+
+function acceptedOffers(offers: Offer[], event: ListedEvent & { leagueId: string }, sharp: Sharp1x2[], selected: MarketKey[]): PricedOffer[] {
   const found = sharp.find(
     (row) => sameTeam(row.homeName, event.home) && sameTeam(row.awayName, event.away) && Math.abs(row.kickoff - event.kickoffMs) <= 15 * 60 * 1000,
   );
-  if (!found) return offers;
-  const derived = deriveDoubleChance(found.home, found.draw, found.away);
-  return offers.map((offer) => {
-    if (offer.marketKey === "1x2" && offer.outcomeId === "1") return { ...offer, impliedP: found.home };
-    if (offer.marketKey === "1x2" && offer.outcomeId === "2") return { ...offer, impliedP: found.draw };
-    if (offer.marketKey === "1x2" && offer.outcomeId === "3") return { ...offer, impliedP: found.away };
-    if (offer.marketKey === "dc" && offer.outcomeId === "9") return { ...offer, impliedP: derived.homeOrDraw.toFixed(6) };
-    if (offer.marketKey === "dc" && offer.outcomeId === "10") return { ...offer, impliedP: derived.homeOrAway.toFixed(6) };
-    if (offer.marketKey === "dc" && offer.outcomeId === "11") return { ...offer, impliedP: derived.awayOrDraw.toFixed(6) };
-    return offer;
-  });
+  const derived = found ? deriveDoubleChance(found.home, found.draw, found.away) : null;
+  const tier = (LEAGUES.find((league) => league.id === event.leagueId)?.tier ?? "other") as LeagueTier | "other";
+  const priced: PricedOffer[] = [];
+  for (const offer of offers) {
+    const fairText = fairPrice(offer, found, derived);
+    const review = reviewCandidate({
+      leagueId: event.leagueId,
+      tier,
+      marketKey: offer.marketKey,
+      side: sideOf(offer.marketKey, offer.outcomeId),
+      odds: Number(offer.odds),
+      fairP: fairText === null ? null : Number(fairText),
+      homeP: found ? Number(found.home) : null,
+      drawP: found ? Number(found.draw) : null,
+      awayP: found ? Number(found.away) : null,
+      explicit: selected.includes(offer.marketKey),
+    });
+    if (!review.ok) continue;
+    priced.push({
+      ...offer,
+      impliedP: fairText ?? offer.impliedP,
+      fair: fairText !== null,
+      homeP: found?.home ?? null,
+      drawP: found?.draw ?? null,
+      awayP: found?.away ?? null,
+    });
+  }
+  return priced;
+}
+
+function fairPrice(
+  offer: Offer,
+  found: Sharp1x2 | undefined,
+  derived: ReturnType<typeof deriveDoubleChance> | null,
+): string | null {
+  if (!found || !derived) return null;
+  if (offer.marketKey === "1x2" && offer.outcomeId === "1") return found.home;
+  if (offer.marketKey === "1x2" && offer.outcomeId === "2") return found.draw;
+  if (offer.marketKey === "1x2" && offer.outcomeId === "3") return found.away;
+  if (offer.marketKey === "dc" && offer.outcomeId === "9") return derived.homeOrDraw.toFixed(6);
+  if (offer.marketKey === "dc" && offer.outcomeId === "10") return derived.homeOrAway.toFixed(6);
+  if (offer.marketKey === "dc" && offer.outcomeId === "11") return derived.awayOrDraw.toFixed(6);
+  return null;
 }
