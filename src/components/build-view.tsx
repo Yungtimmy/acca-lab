@@ -2,11 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { Decimal } from "@/lib/math/decimal";
-import { formatOdds, formatPct, formatPoints } from "@/lib/math/format";
+import { formatOdds, formatPct } from "@/lib/math/format";
+import { losesAbout, runningProducts, withoutWeakest } from "@/lib/sportybet/chance";
+import { MARKET_GROUPS, MARKETS, marketByKey, type LineChoice, type MarketKey } from "@/lib/sportybet/markets";
 import { BOOK_FAILURE, slipText } from "@/lib/sportybet/share";
-import { MARKET_GROUPS, MARKETS, type LineChoice, type MarketKey } from "@/lib/sportybet/markets";
 import { lagosDate, lagosDayLabel, lagosTime, shiftDate } from "@/lib/data/time";
-import { breakEvenTone } from "@/lib/ui/present";
 
 const TARGETS = ["5", "10", "20", "50"];
 const DEFAULT_MARKETS: MarketKey[] = ["1x2", "dc"];
@@ -71,8 +71,14 @@ export function BuildView() {
 
   const legs = slip?.legs ?? [];
   const text = slip?.slip || (legs.length ? slipText(legs, slip?.combinedOdds ?? null) : "");
-  const tone = slip?.hitChance && slip.breakEven ? breakEvenTone(new Decimal(slip.hitChance), new Decimal(slip.breakEven)) : "none";
   const lineMarkets = useMemo(() => MARKETS.filter((market) => selected.includes(market.key) && LINES[market.key]), [selected]);
+  const modeled = legs.filter(hasSharp);
+  const sharpProbs = modeled.map((leg) => Number(leg.sharpP));
+  const running = runningProducts(sharpProbs);
+  let sharpCursor = 0;
+  const runningByLeg = legs.map((leg) => (hasSharp(leg) ? running[sharpCursor++] : null));
+  const whole = sharpProbs.length ? running[running.length - 1] : null;
+  const fullCoverage = legs.length > 0 && modeled.length === legs.length;
 
   function pickFrom(value: string) {
     if (!value) return;
@@ -265,56 +271,67 @@ export function BuildView() {
 
       {legs.length > 0 ? (
         <section>
-          <div className="card pad">
-            <span className="meta">Chance the slip wins</span>
-            <b className="big">{slip?.hitChance ? formatPct(slip.hitChance, 1) : "—"}</b>
-            <p className="note">
-              {legs.length === 1 ? "1 leg." : `${legs.length} legs.`} Each added leg multiplies this chance by that leg&apos;s own chance, so it falls quickly.
-            </p>
-          </div>
-          <div className="card">
-            {legs.map((leg, index) => (
-              <div className="row leg" key={`${leg.eventId}-${leg.marketId}-${leg.outcomeId}`}>
-                <span className="leg-no mono dim">{index + 1}</span>
-                <div className="grow">
-                  <b>
-                    {leg.home} v {leg.away}
-                  </b>
-                  <div className="meta">
-                    {leg.league} · {lagosDayLabel(leg.kickoff)} {lagosTime(leg.kickoff)} · {leg.pick}
+          <h2>Your slip</h2>
+          <div className="card sc">
+            <div className="sch">
+              <span>{fullCoverage ? "Chance this slip wins" : `Chance covers ${modeled.length} of ${legs.length} legs`}</span>
+              <span className="mono">{legs.length === 1 ? "1 leg" : `${legs.length} legs`}</span>
+            </div>
+            {whole !== null ? (
+              <div className="big">
+                <b className={whole < 0.5 ? "lo" : undefined}>
+                  {Math.round(whole * 100)}
+                  <em>%</em>
+                </b>
+                <div className="side">
+                  <div>
+                    Odds <b className="mono">{slip?.combinedOdds ? formatOdds(slip.combinedOdds) : "—"}</b>
                   </div>
-                  <div className="nums">
-                    <div>
-                      <small>Odds</small>
-                      <b>{formatOdds(leg.odds)}</b>
-                    </div>
-                    <div>
-                      <small>{leg.fair === false ? "Break-even" : "Fair chance"}</small>
-                      <b>{leg.fair === false ? formatPct(new Decimal(1).div(leg.odds), 1) : formatPct(leg.sharpP, 1)}</b>
-                    </div>
+                  <div>
+                    Break-even <b className="mono">{slip?.breakEven ? formatPct(slip.breakEven, 0) : "—"}</b>
                   </div>
                 </div>
               </div>
-            ))}
-          </div>
-          <div className="card pad">
-            <div className="kv">
-              <span>Combined odds</span>
-              <b>{slip?.combinedOdds ? formatOdds(slip.combinedOdds) : "—"}</b>
-            </div>
-            <div className="kv">
-              <span>Fair hit chance</span>
-              <b className={tone === "none" ? undefined : tone}>{slip?.hitChance ? formatPct(slip.hitChance, 1) : "—"}</b>
-            </div>
-            <div className="kv">
-              <span>Break-even</span>
-              <b>{slip?.breakEven ? formatPct(slip.breakEven, 1) : "—"}</b>
-            </div>
-            <div className="kv">
-              <span>Expected return</span>
-              <b className={tone === "none" ? undefined : tone}>{slip?.ev ? `${formatPoints(new Decimal(slip.ev).mul(100))}%` : "—"}</b>
-            </div>
+            ) : (
+              <p className="wn">None of these legs has a sharp chance, so the slip has no win figure.</p>
+            )}
+            {running.length > 0 ? (
+              <>
+                <div className="bars" aria-hidden="true">
+                  {running.map((chance, index) => (
+                    <i key={index} className={chance < 0.5 ? "lo" : undefined} style={{ height: `${Math.round(chance * 100)}%` }} />
+                  ))}
+                </div>
+                <div className="barl">
+                  <span>1 leg</span>
+                  <span>{running.length === 1 ? "1 leg" : `${running.length} legs`}</span>
+                </div>
+              </>
+            ) : null}
+            {fullCoverage && whole !== null ? (
+              <p className="wn">{chanceSentence(sharpProbs, whole)}</p>
+            ) : modeled.length > 0 ? (
+              <p className="wn">The other legs have no sharp chance, so they are left out of this figure.</p>
+            ) : null}
             {slip?.targetMet === false ? <p className="note">No combination reached the target within the leg cap.</p> : null}
+          </div>
+          <div className="card">
+            {legs.map((leg, index) => (
+              <div className="leg" key={`${leg.eventId}-${leg.marketId}-${leg.outcomeId}-${index}`}>
+                <div className="t">
+                  <b>{leg.pick}</b>
+                  <span className="mono">{formatOdds(leg.odds)}</span>
+                </div>
+                <div className="s">
+                  {leg.home} v {leg.away} · {lagosDayLabel(leg.kickoff)} {lagosTime(leg.kickoff)}
+                </div>
+                <div className="p">
+                  <span className="tag">{groupLabel(leg.marketKey)}</span>
+                  {hasSharp(leg) ? <span className="tag g">{formatPct(leg.sharpP, 0)} sharp</span> : <span className="tag">Break-even {formatPct(new Decimal(1).div(leg.odds), 0)}</span>}
+                  {runningByLeg[index] != null ? <span className="drop">slip {Math.round(runningByLeg[index] * 100)}%</span> : null}
+                </div>
+              </div>
+            ))}
           </div>
         </section>
       ) : null}
@@ -364,6 +381,31 @@ export function BuildView() {
       ) : null}
     </div>
   );
+}
+
+function hasSharp(leg: BuiltLeg): boolean {
+  const chance = Number(leg.sharpP);
+  return leg.fair !== false && chance > 0 && chance < 1;
+}
+
+function groupLabel(key: MarketKey): string {
+  const group = marketByKey(key)?.group;
+  if (group === "result") return "Main";
+  if (group === "goals") return "Goals";
+  if (group === "handicap") return "Handicap";
+  if (group === "corners") return "Corners";
+  if (group === "half") return "1st half";
+  return "Market";
+}
+
+function chanceSentence(probs: number[], whole: number): string {
+  const lose = losesAbout(whole);
+  const added = probs.length > 1 ? " Each leg you add cuts the chance." : "";
+  if (probs.length < 2) return `${lose}${added}`;
+  const drop = probs.length >= 3 ? 2 : 1;
+  const left = withoutWeakest(probs, drop);
+  const which = drop === 2 ? "two weakest legs" : "weakest leg";
+  return `${lose}${added} Removing the ${which} takes it to ${Math.round(left * 100)}%.`;
 }
 
 function stepTarget(current: string, delta: number): string {

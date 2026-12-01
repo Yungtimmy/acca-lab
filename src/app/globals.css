@@ -714,3 +714,25 @@ nav.tabs a.on {
   .page.slip-page.has-legs, .page.convert-page { max-width: 1080px; }
   .convert-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
 }
+
+.build-page .sc { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.build-page .sch { display: flex; justify-content: space-between; font-size: 13px; color: var(--t2); }
+.build-page .sch .mono { color: var(--t3); font-size: 12px; }
+.build-page .sc .big { display: flex; align-items: flex-end; justify-content: space-between; font-size: inherit; font-weight: inherit; letter-spacing: 0; line-height: inherit; }
+.build-page .sc .big > b { font-family: var(--font-cond), "IBM Plex Sans Condensed", "IBM Plex Sans", sans-serif; font-weight: 600; font-size: 64px; line-height: 0.9; letter-spacing: -1px; color: var(--t1); }
+.build-page .sc .big > b.lo { color: var(--neg); }
+.build-page .sc .big > b em { font-size: 28px; font-style: normal; margin-left: 2px; }
+.build-page .sc .side { font-size: 13px; color: var(--t3); text-align: right; display: flex; flex-direction: column; gap: 4px; }
+.build-page .sc .side b { color: var(--t1); font-weight: 500; }
+.build-page .bars { display: flex; align-items: flex-end; gap: 6px; height: 44px; }
+.build-page .bars i { flex: 1; background: var(--t2); border-radius: 3px 3px 0 0; }
+.build-page .bars i.lo { background: var(--neg); }
+.build-page .barl { display: flex; justify-content: space-between; font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace; font-size: 11px; color: var(--t3); margin-top: -6px; }
+.build-page .wn { font-size: 13px; line-height: 1.45; color: var(--t2); padding-top: 12px; border-top: 1px solid var(--line); }
+.build-page .leg { display: block; padding: 14px 16px; border-top: 1px solid var(--line); }
+.build-page .leg:first-child { border-top: 0; }
+.build-page .leg .t { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.build-page .leg .t b { font-weight: 500; font-size: 15px; }
+.build-page .leg .s { font-size: 12px; color: var(--t3); margin-top: 2px; }
+.build-page .leg .p { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.build-page .drop { margin-left: auto; font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; color: var(--t3); }
