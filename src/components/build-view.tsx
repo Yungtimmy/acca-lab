@@ -265,7 +265,7 @@ export function BuildView() {
                 </b>
                 <div className="side">
                   <div>
-                    Odds <b className="mono">{slip?.combinedOdds ? formatOdds(slip.combinedOdds) : "—"}</b>
+                    Odds <b className="mono">{oddsLine(slip?.combinedOdds, slip?.targetMet, target)}</b>
                   </div>
                   <div>
                     Break-even <b className="mono">{slip?.breakEven ? formatPct(slip.breakEven, 0) : "—"}</b>
@@ -293,7 +293,7 @@ export function BuildView() {
             ) : modeledLegs.length > 0 ? (
               <p className="wn">The other legs have no sharp chance, so they are left out of this figure.</p>
             ) : null}
-            {slip?.targetMet === false ? <p className="note">No combination reached the target within the leg cap.</p> : null}
+            {slip?.targetMet === false ? <p className="note">{oddsLine(slip.combinedOdds, false, target)}</p> : null}
           </div>
           <div className="card">
             {legs.map((leg, index) => (
@@ -338,6 +338,13 @@ export function BuildView() {
       <p className="note">For one person. Not betting advice, and no result is guaranteed. 18+</p>
     </div>
   );
+}
+
+function oddsLine(combined: string | null | undefined, targetMet: boolean | undefined, targetOdds: string): string {
+  if (!combined) return "—";
+  const reached = formatOdds(combined);
+  if (targetMet === false) return `${reached} of ${formatOdds(targetOdds)}`;
+  return reached;
 }
 
 function hasSharp(leg: BuiltLeg): boolean {

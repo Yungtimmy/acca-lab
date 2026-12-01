@@ -4,15 +4,15 @@
  * A market with no sharp price is break-even only, and stays out unless the user ticked it.
  */
 
-export const VALUE_MIN = 1.02;
+export const VALUE_MIN = 1.0;
 export const SHORT_ODDS = 1.2;
 /** A price under 1.20 has to clear this, which is stricter than the normal value gate. */
-export const SHORT_VALUE_MIN = 1.05;
+export const SHORT_VALUE_MIN = 1.03;
 export const DRAW_MAX = 0.24;
 export const FAVOURITE_MIN = 0.5;
 /** Away-side prices in a lower league under this line need the same stricter margin. */
 export const AWAY_LOWER_ODDS = 1.35;
-export const AWAY_LOWER_VALUE_MIN = 1.05;
+export const AWAY_LOWER_VALUE_MIN = 1.03;
 export const MAX_LEGS_PER_LEAGUE = 2;
 export const PREFERRED_LOW = 1.3;
 export const PREFERRED_HIGH = 1.6;
