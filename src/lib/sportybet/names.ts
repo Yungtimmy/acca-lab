@@ -19,6 +19,8 @@ export const TEAM_ALIASES: Readonly<Record<string, string>> = {
   spurs: "tottenham hotspur",
   tottenham: "tottenham hotspur",
   qpr: "queens park rangers",
+  brighton: "brighton and hove albion",
+  "brighton hove": "brighton and hove albion",
   inter: "internazionale",
   "inter milan": "internazionale",
   internazionale: "internazionale",
@@ -39,7 +41,8 @@ export function foldTeam(name: string): string {
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
     .split(/\s+/)
-    .filter((part) => part && !CLUB_TOKEN.has(part));
+    .filter((part) => part && !CLUB_TOKEN.has(part))
+    .map((part) => (part === "utd" ? "united" : part));
   return stripped.join(" ");
 }
 

@@ -9,7 +9,7 @@ export type LeagueConfig = {
   tier: LeagueTier;
   /**
    * Considered on every ingest. Odds are requested only when the free events
-   * list shows a game in the next 48 hours. Ligue 1 stays off.
+   * list shows a game inside the 7-day board. Ligue 1 stays off.
    */
   dailyPoll: boolean;
 };

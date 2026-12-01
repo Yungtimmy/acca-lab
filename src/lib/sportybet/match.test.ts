@@ -43,6 +43,8 @@ describe("team matching", () => {
     expect(sameTeam("Norwich", "Norwich City")).toBe(true);
     expect(sameTeam("Manchester United", "Manchester City")).toBe(false);
     expect(sameTeam("Sheffield United", "Sheffield Wednesday")).toBe(false);
+    expect(sameTeam("Sheffield Utd", "Sheffield United")).toBe(true);
+    expect(sameTeam("Brighton", "Brighton and Hove Albion")).toBe(true);
   });
 
   it("reads a derived Double Chance pick", () => {

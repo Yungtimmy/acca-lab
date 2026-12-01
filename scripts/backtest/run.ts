@@ -277,7 +277,7 @@ function markdown(summary: Awaited<ReturnType<typeof shape>>): string {
     "",
     `Files read: ${summary.files}. Double-chance matches: ${summary.dcOffers}.`,
     "",
-    "The model column is every side. Rules means the draw, high-draw league, and under-heavy checks, with the 1.02 value test held open. Closing Bet365 rarely clears 1.02 against Pinnacle, so the Bet365 value column is small on purpose. Trust weights are the actual hit rate divided by the predicted hit rate of the highest-fair double-chance side in that league, clipped to 0.80–1.00. They shrink that league's fair chance in the builder.",
+    "The model column is every side. Rules means the draw, high-draw league, and under-heavy checks, with the value test held open. The Bet365 value column is a side whose Bet365 closing price times the Pinnacle fair chance is at least 1.00, and that also clears the short-price and away-favourite margin of 1.03. Trust weights are the actual hit rate divided by the predicted hit rate of the highest-fair double-chance side in that league, clipped to 0.80–1.00. They shrink that league's fair chance in the builder.",
     "",
     "## By market",
     "",

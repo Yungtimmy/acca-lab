@@ -59,6 +59,20 @@ describe("founder slip gates", () => {
     expect(review.dropped).toEqual(row.dropped);
   });
 
+  it("keeps a price that matches fair and drops one under it", () => {
+    const atFair = sharp("epl", "top", "dc", "1X", 1.25, { home: 0.55, draw: 0.25, away: 0.2 });
+    expect(reviewCandidate(atFair).dropped).not.toContain("value");
+    const under = sharp("epl", "top", "dc", "1X", 1.24, { home: 0.55, draw: 0.25, away: 0.2 });
+    expect(reviewCandidate(under).dropped).toEqual(["value"]);
+  });
+
+  it("asks a short price for a 1.03 margin", () => {
+    const clears = sharp("epl", "top", "dc", "1X", 1.12, { home: 0.78, draw: 0.14, away: 0.08 });
+    expect(reviewCandidate(clears).ok).toBe(true);
+    const short = sharp("epl", "top", "dc", "1X", 1.12, { home: 0.76, draw: 0.14, away: 0.1 });
+    expect(reviewCandidate(short).dropped).toEqual(["short"]);
+  });
+
   it("keeps a La Liga 12 when the draw is short and the price has value", () => {
     const review = reviewCandidate(sharp("laliga", "top", "dc", "12", 1.31, { home: 0.62, draw: 0.18, away: 0.2 }));
     expect(review.ok).toBe(true);

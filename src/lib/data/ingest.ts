@@ -5,7 +5,7 @@ import { footballStatus, fetchLeagueFixtures, matchFixture, type FootballFixture
 import { isPullFresh } from "./fresh";
 import { LEAGUES, leagueByOddsKey, type LeagueConfig } from "./leagues";
 import { eventOddsUrl, eventsUrl, fetchEvents, fetchOdds, legsFromOddsEvents, oddsUrl, type OddsEvent } from "./odds-api";
-import { gamesWithin48Hours, marketsFor, type CreditState } from "./schedule";
+import { gamesWithinLookahead, marketsFor, type CreditState } from "./schedule";
 import type { BoardLeg } from "./types";
 
 export type IngestResult = {
@@ -74,7 +74,7 @@ export async function runIngest(trigger: "cron" | "manual", fetchImpl: typeof fe
   const due: LeagueConfig[] = [];
   for (const league of candidates) {
     const listed = await fetchEvents(eventsUrl(league.oddsApiKey, oddsKey), fetchImpl, sleep);
-    if (listed && gamesWithin48Hours(listed, new Date())) due.push(league);
+    if (listed && gamesWithinLookahead(listed, new Date())) due.push(league);
   }
 
   const footballFixtures: FootballFixture[] = [];

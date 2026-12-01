@@ -6,16 +6,16 @@ Double chance is not a column. Its price is the reciprocal sum of the two Bet365
 
 Files read: 39. Double-chance matches: 9162.
 
-The model column is every side. Rules means the draw, high-draw league, and under-heavy checks, with the 1.02 value test held open. Closing Bet365 rarely clears 1.02 against Pinnacle, so the Bet365 value column is small on purpose. Trust weights are the actual hit rate divided by the predicted hit rate of the highest-fair double-chance side in that league, clipped to 0.80–1.00. They shrink that league's fair chance in the builder.
+The model column is every side. Rules means the draw, high-draw league, and under-heavy checks, with the value test held open. The Bet365 value column is a side whose Bet365 closing price times the Pinnacle fair chance is at least 1.00, and that also clears the short-price and away-favourite margin of 1.03. Trust weights are the actual hit rate divided by the predicted hit rate of the highest-fair double-chance side in that league, clipped to 0.80–1.00. They shrink that league's fair chance in the builder.
 
 ## By market
 
 | Market | Model n | Predicted | Actual | Rules n | Rules predicted | Rules actual | Bet365 value n | Bet365 value actual |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1X | 9162 | 69.5% | 69.6% | 9162 | 69.5% | 69.6% | 26 | 65.4% |
-| X2 | 9162 | 56.7% | 57.1% | 9162 | 56.7% | 57.1% | 52 | 44.2% |
+| 1X | 9162 | 69.5% | 69.6% | 9162 | 69.5% | 69.6% | 58 | 53.4% |
+| X2 | 9162 | 56.7% | 57.1% | 9162 | 56.7% | 57.1% | 101 | 42.6% |
 | 12 | 9162 | 73.7% | 73.3% | 1209 | 81.7% | 80.7% | 0 | 0.0% |
-| O2.5 | 7265 | 49.5% | 50.2% | 7265 | 49.5% | 50.2% | 91 | 48.4% |
+| O2.5 | 7265 | 49.5% | 50.2% | 7265 | 49.5% | 50.2% | 168 | 49.4% |
 | O1.5 | — | — | — | — | — | — | — | not in the file |
 
 ## By league
@@ -56,7 +56,7 @@ Same markets after the league trust weight multiplies the fair chance.
 
 | Market | Gated n | Predicted | Actual |
 | --- | ---: | ---: | ---: |
-| 1X | 25 | 59.4% | 64.0% |
-| X2 | 50 | 46.3% | 44.0% |
+| 1X | 52 | 59.5% | 53.8% |
+| X2 | 99 | 46.3% | 43.4% |
 | 12 | 0 | 0.0% | 0.0% |
-| O2.5 | 83 | 48.0% | 48.2% |
+| O2.5 | 162 | 47.7% | 48.8% |

@@ -26,6 +26,8 @@ type BuiltLeg = {
   group: string;
 };
 
+type DropRow = { key: string; label: string; count: number; note?: string };
+
 type BuiltSlip = {
   ok: boolean;
   error?: string | null;
@@ -38,6 +40,13 @@ type BuiltSlip = {
   modeled?: boolean;
   legs?: BuiltLeg[];
   slip?: string;
+  drops?: {
+    sharpFixtures: number;
+    listed: number;
+    priced: number;
+    matched: number;
+    rows: DropRow[];
+  };
 };
 
 export function BuildView() {
@@ -49,7 +58,7 @@ export function BuildView() {
   const [selected, setSelected] = useState<string[]>(() => BUILD_TABS.flatMap((group) => group.outcomes.filter((outcome) => outcome.on).map((outcome) => outcome.id)));
   const [target, setTarget] = useState("10");
   const [maxLegs, setMaxLegs] = useState("6");
-  const [minSharp, setMinSharp] = useState("75");
+  const [minSharp, setMinSharp] = useState("60");
   const [pending, setPending] = useState(false);
   const [slip, setSlip] = useState<BuiltSlip | null>(null);
   const [code, setCode] = useState<string | null>(null);
@@ -265,7 +274,7 @@ export function BuildView() {
                 </b>
                 <div className="side">
                   <div>
-                    Odds <b className="mono">{slip?.combinedOdds ? formatOdds(slip.combinedOdds) : "—"}</b>
+                    Odds <b className="mono">{oddsLine(slip?.combinedOdds, slip?.targetMet, target)}</b>
                   </div>
                   <div>
                     Break-even <b className="mono">{slip?.breakEven ? formatPct(slip.breakEven, 0) : "—"}</b>
@@ -293,7 +302,7 @@ export function BuildView() {
             ) : modeledLegs.length > 0 ? (
               <p className="wn">The other legs have no sharp chance, so they are left out of this figure.</p>
             ) : null}
-            {slip?.targetMet === false ? <p className="note">No combination reached the target within the leg cap.</p> : null}
+            {slip?.targetMet === false ? <p className="note">{oddsLine(slip.combinedOdds, false, target)}</p> : null}
           </div>
           <div className="card">
             {legs.map((leg, index) => (
@@ -317,6 +326,7 @@ export function BuildView() {
               </div>
             ))}
           </div>
+          {slip?.drops ? <DropSummary drops={slip.drops} /> : null}
           <div className="pair">
             <button type="button" className="btn q" onClick={() => copy(text)}>
               Copy slip
@@ -338,6 +348,42 @@ export function BuildView() {
       <p className="note">For one person. Not betting advice, and no result is guaranteed. 18+</p>
     </div>
   );
+}
+
+function DropSummary({ drops }: { drops: NonNullable<BuiltSlip["drops"]> }) {
+  const fixtures = drops.sharpFixtures === 1 ? "1 stored sharp 1X2 fixture" : `${drops.sharpFixtures} stored sharp 1X2 fixtures`;
+  const priced = `Priced ${drops.priced} of ${drops.listed} fixtures in these dates.`;
+  const matched = `${drops.matched} of the priced fixtures matched a sharp 1X2.`;
+  return (
+    <details className="dbg">
+      <summary>Why legs were left out</summary>
+      <p>
+        {fixtures}. {priced} {matched}
+      </p>
+      {drops.rows.length > 0 ? (
+        <ul>
+          {drops.rows.map((row) => (
+            <li key={row.key}>
+              <span>
+                {row.label}
+                {row.note ? ` — ${row.note}` : ""}
+              </span>
+              <b className="mono">{row.count}</b>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No candidate was dropped.</p>
+      )}
+    </details>
+  );
+}
+
+function oddsLine(combined: string | null | undefined, targetMet: boolean | undefined, targetOdds: string): string {
+  if (!combined) return "—";
+  const reached = formatOdds(combined);
+  if (targetMet === false) return `${reached} of ${formatOdds(targetOdds)}`;
+  return reached;
 }
 
 function hasSharp(leg: BuiltLeg): boolean {
