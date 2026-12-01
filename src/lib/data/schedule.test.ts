@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lagosDate } from "./time";
-import { BOARD_LOAD_ERROR, SLIPS_LOAD_ERROR, boardRange, gamesWithin48Hours, planOddsPulls, resolveSlips } from "./schedule";
+import { BOARD_LOAD_ERROR, SLIPS_LOAD_ERROR, boardRange, gamesWithinLookahead, planOddsPulls, resolveSlips } from "./schedule";
 
 describe("match days, budget, and live slip lists", () => {
   it("covers seven Lagos days", () => {
@@ -9,12 +9,13 @@ describe("match days, budget, and live slip lists", () => {
     expect(lagosDate(range.to)).toBe("2026-11-29");
   });
 
-  it("pulls a league only when a game starts within 48 hours", () => {
+  it("pulls a league when a game starts inside the 7-day board", () => {
     const now = new Date("2026-11-23T06:00:00Z");
-    expect(gamesWithin48Hours([{ commence_time: "2026-11-24T20:00:00Z" }], now)).toBe(true);
-    expect(gamesWithin48Hours([{ commence_time: new Date(now.getTime() + 48 * 60 * 60 * 1000).toISOString() }], now)).toBe(true);
-    expect(gamesWithin48Hours([{ commence_time: "2026-11-26T20:00:00Z" }], now)).toBe(false);
-    expect(gamesWithin48Hours([], now)).toBe(false);
+    expect(gamesWithinLookahead([{ commence_time: "2026-11-24T20:00:00Z" }], now)).toBe(true);
+    expect(gamesWithinLookahead([{ commence_time: "2026-11-26T20:00:00Z" }], now)).toBe(true);
+    expect(gamesWithinLookahead([{ commence_time: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString() }], now)).toBe(true);
+    expect(gamesWithinLookahead([{ commence_time: "2026-12-02T20:00:00Z" }], now)).toBe(false);
+    expect(gamesWithinLookahead([], now)).toBe(false);
   });
 
   it("pulls lower leagues first and stops before the month passes 450 credits", () => {

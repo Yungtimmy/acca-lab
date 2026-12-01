@@ -758,3 +758,9 @@ nav.tabs a.on {
 .build-page .leg .s { font-size: 12px; color: var(--t3); margin-top: 2px; }
 .build-page .leg .p { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .build-page .drop { margin-left: auto; font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; color: var(--t3); }
+.build-page .dbg { margin-top: 12px; }
+.build-page .dbg summary { cursor: pointer; font-size: 13px; color: var(--t2); }
+.build-page .dbg p { margin: 8px 0 0; font-size: 12px; line-height: 1.45; color: var(--t3); }
+.build-page .dbg ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.build-page .dbg li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 12px; color: var(--t2); }
+.build-page .dbg li b { font-weight: 500; color: var(--t1); }

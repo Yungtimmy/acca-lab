@@ -3,7 +3,8 @@ import { lagosDate, shiftDate } from "./time";
 
 /** Today plus the six days after it, on the Africa/Lagos calendar. */
 export const BOARD_DAYS = 7;
-export const LOOKAHEAD_MS = 48 * 60 * 60 * 1000;
+/** Odds are pulled for any league with a kickoff inside the board, not just the next 48 hours. */
+export const LOOKAHEAD_MS = BOARD_DAYS * 24 * 60 * 60 * 1000;
 
 /** Stop new odds requests once this much of the 500-credit month is spent. */
 export const CREDIT_CEILING = 450;
@@ -33,8 +34,8 @@ export function boardRange(now = new Date()): { from: Date; to: Date } {
   };
 }
 
-/** True when a listed game starts between now and now + 48 hours. */
-export function gamesWithin48Hours(events: Array<{ commence_time: string }>, now = new Date()): boolean {
+/** True when a listed game starts between now and the end of the board window. */
+export function gamesWithinLookahead(events: Array<{ commence_time: string }>, now = new Date()): boolean {
   const start = now.getTime();
   const end = start + LOOKAHEAD_MS;
   return events.some((event) => {

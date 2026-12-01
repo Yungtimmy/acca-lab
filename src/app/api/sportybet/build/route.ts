@@ -5,7 +5,8 @@ import { LEAGUES, type LeagueTier } from "@/lib/data/leagues";
 import { lagosDate } from "@/lib/data/time";
 import { deriveDoubleChance } from "@/lib/math/devig";
 import { fetchEventMarkets, fetchListed, SportyHttpError, type ListedEvent } from "@/lib/sportybet/catalog";
-import { reviewCandidate, sideOf } from "@/lib/sportybet/gates";
+import { applyMinSharp, chooseFixtures, dropRows, emptyTally, leagueCapDrops, noteDrop, type DropTally } from "@/lib/sportybet/coverage";
+import { MAX_LEGS_PER_LEAGUE, reviewCandidate, sideOf } from "@/lib/sportybet/gates";
 import { leagueTrust } from "@/lib/sportybet/league-trust";
 import { sameTeam } from "@/lib/sportybet/names";
 import { filterOffers, findBuildOutcome, legsFromEvent, marketByKey, tabForOutcome, type BuildOutcome, type LineChoice, type MarketKey, type Offer } from "@/lib/sportybet/markets";
@@ -56,26 +57,26 @@ export async function POST(request: Request) {
   const leagues = LEAGUES.filter((league) => league.dailyPoll && sportyTournamentId(league.id)).sort(
     (a, b) => (RANK[a.tier] ?? 9) - (RANK[b.tier] ?? 9),
   );
-  const listed: Array<ListedEvent & { leagueId: string; league: string; leagueRank: number }> = [];
+  const inRange: Array<ListedEvent & { leagueId: string; league: string; leagueRank: number }> = [];
   let blocked = false;
   let anyListed = 0;
   for (const league of leagues) {
-    if (listed.length >= EVENT_CAP) break;
     const tournamentId = sportyTournamentId(league.id);
     if (!tournamentId) continue;
     try {
       const events = await fetchListed(tournamentId);
       for (const event of events) {
-        if (listed.length >= EVENT_CAP) break;
         anyListed += 1;
         const day = lagosDate(new Date(event.kickoffMs));
         if (day < fromDate || day > toDate) continue;
-        listed.push({ ...event, leagueId: league.id, league: league.name, leagueRank: RANK[league.tier] ?? 9 });
+        inRange.push({ ...event, leagueId: league.id, league: league.name, leagueRank: RANK[league.tier] ?? 9 });
       }
     } catch (error) {
       if (error instanceof SportyHttpError && (error.status === 403 || error.status === 401)) blocked = true;
     }
   }
+  const sharp = await sharpIndex();
+  const listed = chooseFixtures(inRange, (event) => sharp.some((row) => sameFixture(row, event)), EVENT_CAP);
   if (listed.length === 0) {
     return NextResponse.json({
       ok: false,
@@ -90,7 +91,7 @@ export async function POST(request: Request) {
     });
   }
 
-  const sharp = await sharpIndex();
+  const tally = emptyTally();
   const prepared: Array<{ event: (typeof listed)[number]; offers: PricedOffer[] }> = [];
   let cursor = 0;
   async function worker() {
@@ -100,7 +101,7 @@ export async function POST(request: Request) {
       const event = listed[index];
       try {
         const marketsOnEvent = await fetchEventMarkets(event.eventId);
-        const offers = acceptedOffers(filterOffers(legsFromEvent(marketsOnEvent, markets, lines), picks), event, sharp, markets);
+        const offers = acceptedOffers(filterOffers(legsFromEvent(marketsOnEvent, markets, lines), picks), event, sharp, markets, tally);
         if (offers.length) prepared.push({ event, offers });
       } catch (error) {
         if (error instanceof SportyHttpError && (error.status === 403 || error.status === 401)) blocked = true;
@@ -109,8 +110,12 @@ export async function POST(request: Request) {
   }
   await Promise.all(Array.from({ length: Math.min(3, listed.length) }, () => worker()));
 
+  const minSharp = body?.minSharp ?? 0;
+  const floored = applyMinSharp(prepared, minSharp);
+  const pool = floored.groups;
+
   const optimized = optimizeSlip(
-    prepared.map(({ event, offers }) => ({
+    pool.map(({ event, offers }) => ({
       matchId: event.eventId,
       outcomes: offers.map((offer) => ({
         side: offerKey(offer),
@@ -123,9 +128,9 @@ export async function POST(request: Request) {
         fair: offer.fair,
       })),
     })),
-    { targetOdds, maxLegs: body?.maxLegs ?? DEFAULT_MAX_LEGS, minSharp: body?.minSharp ?? 0, onePerMatch: body?.onePerMatch !== false },
+    { targetOdds, maxLegs: body?.maxLegs ?? DEFAULT_MAX_LEGS, minSharp: floored.relaxed ? 0 : minSharp, onePerMatch: body?.onePerMatch !== false },
   );
-  const byEvent = new Map(prepared.map((item) => [item.event.eventId, item]));
+  const byEvent = new Map(pool.map((item) => [item.event.eventId, item]));
   const legs = optimized.legs.flatMap((leg) => {
     const row = byEvent.get(leg.matchId);
     const offer = row?.offers.find((item) => offerKey(item) === leg.side);
@@ -174,6 +179,24 @@ export async function POST(request: Request) {
       })),
     }).catch(() => undefined);
   }
+  const selectedIds = new Set(optimized.legs.map((leg) => leg.matchId));
+  const drops = {
+    sharpFixtures: sharp.length,
+    listed: inRange.length,
+    priced: listed.length,
+    matched: listed.filter((event) => sharp.some((row) => sameFixture(row, event))).length,
+    rows: dropRows({
+      gates: tally,
+      minSharp: floored.dropped,
+      minSharpRelaxed: floored.relaxed,
+      leagueCap: leagueCapDrops(
+        pool.map((item) => item.event.leagueId),
+        pool.map((item) => selectedIds.has(item.event.eventId)),
+        MAX_LEGS_PER_LEAGUE,
+      ),
+      eventCap: Math.max(0, inRange.length - listed.length),
+    }),
+  };
   return NextResponse.json({
     ok: legs.length > 0,
     blocked,
@@ -187,6 +210,7 @@ export async function POST(request: Request) {
     modeled: fairSlip,
     legs,
     slip: slipText(legs, optimized.combinedOdds),
+    drops,
   });
 }
 
@@ -292,10 +316,22 @@ type PricedOffer = Offer & {
   awayP: string | null;
 };
 
-function acceptedOffers(offers: Offer[], event: ListedEvent & { leagueId: string }, sharp: Sharp1x2[], selected: MarketKey[]): PricedOffer[] {
-  const found = sharp.find(
-    (row) => sameTeam(row.homeName, event.home) && sameTeam(row.awayName, event.away) && Math.abs(row.kickoff - event.kickoffMs) <= 15 * 60 * 1000,
+function sameFixture(row: Sharp1x2, event: { home: string; away: string; kickoffMs: number }): boolean {
+  return (
+    sameTeam(row.homeName, event.home) &&
+    sameTeam(row.awayName, event.away) &&
+    lagosDate(new Date(row.kickoff)) === lagosDate(new Date(event.kickoffMs))
   );
+}
+
+function acceptedOffers(
+  offers: Offer[],
+  event: ListedEvent & { leagueId: string },
+  sharp: Sharp1x2[],
+  selected: MarketKey[],
+  tally: DropTally,
+): PricedOffer[] {
+  const found = sharp.find((row) => sameFixture(row, event));
   const derived = found ? deriveDoubleChance(found.home, found.draw, found.away) : null;
   const tier = (LEAGUES.find((league) => league.id === event.leagueId)?.tier ?? "other") as LeagueTier | "other";
   const priced: PricedOffer[] = [];
@@ -314,6 +350,7 @@ function acceptedOffers(offers: Offer[], event: ListedEvent & { leagueId: string
       over25: found?.over25 ? Number(found.over25) : null,
       explicit: selected.includes(offer.marketKey),
     });
+    noteDrop(tally, review.dropped);
     if (!review.ok) continue;
     priced.push({
       ...offer,
