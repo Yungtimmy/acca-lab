@@ -1,0 +1,67 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=390"><link rel="stylesheet" href="m.css">
+<style>
+.mt{display:flex;gap:6px;overflow-x:auto;margin:0 -16px;padding:0 16px;scrollbar-width:none}
+.mt a{flex:none;height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);display:flex;align-items:center;gap:6px;font:500 14px var(--sans);color:var(--t2)}
+.mt a.on{background:var(--t1);color:var(--bg);border-color:var(--t1)}
+.mt a i{font:400 11px var(--mono);font-style:normal;opacity:.7}
+.ol{padding:0}
+.oh{padding:12px 16px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);font:400 12px var(--mono);color:var(--t3)}
+.oh b{font:500 13px var(--sans);color:var(--t2)}
+.o{display:flex;align-items:center;gap:12px;padding:13px 16px;border-top:1px solid var(--line)}
+.oh+.o{border-top:0}
+.o .bx{width:20px;height:20px;border-radius:5px;border:1.5px solid var(--t3);flex:none;display:grid;place-items:center}
+.o.on .bx{background:var(--t1);border-color:var(--t1)}
+.o.on .bx::after{content:"";width:9px;height:5px;border-left:2px solid var(--bg);border-bottom:2px solid var(--bg);transform:rotate(-45deg) translate(1px,-1px)}
+.o span{flex:1;font-size:15px}
+.o small{font:400 12px var(--mono);color:var(--t3)}
+.warn{padding:12px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--t3);line-height:1.45}
+.picked{display:flex;flex-wrap:wrap;gap:6px}
+.picked .tag{height:26px}
+.step{display:flex;align-items:center;gap:8px}.step .input{flex:1;justify-content:center;font-size:20px}.step .add{width:44px;height:44px;border-radius:10px}
+.leg{padding:14px 16px;border-top:1px solid var(--line)}.leg:first-child{border-top:0}
+.leg .t{display:flex;justify-content:space-between;gap:12px}.leg .t b{font-weight:500;font-size:15px}
+.leg .s{font-size:12px;color:var(--t3);margin-top:2px}.leg .p{display:flex;gap:8px;margin-top:8px}
+</style></head><body>
+<header class="top"><div class="wm"><i>BA</i>Betting Algo</div><span class="meta">Odds 07:00 WAT</span></header>
+<main>
+<section><div><h1>Build</h1><p class="sub">Pick the outcomes you'd take from any market. The builder fills the slip until it hits your target odds.</p></div></section>
+<section><h2>Markets <small id="cnt"></small></h2>
+<nav class="mt" id="tabs"></nav>
+<div class="card ol" id="list"></div>
+<div class="picked" id="picked"></div>
+</section>
+<section><h2>Slip rules</h2>
+<div class="field"><label>Target odds</label><div class="step"><span class="add">−</span><span class="input">8.00</span><span class="add">+</span></div></div>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div class="field"><label>Max legs</label><div class="input">12</div></div><div class="field"><label>Min sharp chance</label><div class="input">75<em>%</em></div></div></div>
+<button class="btn">Build slip</button></section>
+<section><h2>Your slip <span class="ex">Example data</span></h2>
+<div class="card">
+<div class="leg"><div class="t"><b>Over 8.5 corners</b><span class="mono">1.40</span></div><div class="s">Arsenal v Brentford · Sat 16:00</div><div class="p"><span class="tag">Corners</span><span class="tag">Break-even 71%</span></div></div>
+<div class="leg"><div class="t"><b>Man City −1 (Asian)</b><span class="mono">1.62</span></div><div class="s">Man City v Fulham · Sat 16:00</div><div class="p"><span class="tag">Handicap</span><span class="tag">Break-even 62%</span></div></div>
+<div class="leg"><div class="t"><b>GG (both teams score)</b><span class="mono">1.55</span></div><div class="s">Dortmund v Leverkusen · Sat 18:30</div><div class="p"><span class="tag">Goals</span><span class="tag">Break-even 65%</span></div></div>
+<div class="leg"><div class="t"><b>Napoli or draw</b><span class="mono">1.22</span></div><div class="s">Sassuolo v Napoli · Sun 15:00</div><div class="p"><span class="tag">Main</span><span class="tag g">88% sharp</span></div></div>
+<div class="leg"><div class="t"><b>Over 1.5 goals</b><span class="mono">1.25</span></div><div class="s">Everton v Liverpool · Sun 17:30</div><div class="p"><span class="tag">Goals</span><span class="tag g">84% sharp</span></div></div>
+<div class="leg"><div class="t"><b>Real Sociedad DNB</b><span class="mono">1.48</span></div><div class="s">Real Sociedad v Sevilla · Sun 21:00</div><div class="p"><span class="tag">Main</span><span class="tag">Break-even 68%</span></div></div>
+</div>
+<div class="card" style="padding:14px 16px"><div class="kv"><span>Combined odds</span><b>7.93</b></div><div class="kv"><span>Legs with a sharp chance</span><b>2 of 6</b></div></div>
+<p class="note">Legs showing only break-even come from markets the model doesn't rate yet, so the slip can't say whether it loses money on average.</p>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><button class="btn q">Copy slip</button><button class="btn">Open in SportyBet</button></div>
+</section>
+<p class="note">For one person. Not betting advice, and no result is guaranteed. 18+</p>
+</main>
+<nav class="tabs" style="grid-template-columns:1fr 1fr"><a><svg class="i" viewBox="0 0 24 24" style="width:20px;height:20px"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Home</a><a class="on"><svg class="i" viewBox="0 0 24 24" style="width:20px;height:20px"><path d="M12 3v18"/><path d="M3 12h18"/></svg>Build</a></nav>
+<script>
+const M={Main:{m:1,o:[["Home win (1)",1],["Draw (X)",0],["Away win (2)",0],["1X double chance",1],["X2 double chance",1],["12 double chance",0],["Draw no bet, home",1],["Draw no bet, away",0]]},
+Goals:{m:1,o:[["Over 0.5",0],["Over 1.5",1],["Over 2.5",1],["Under 3.5",1],["Under 4.5",0],["GG, both score",1],["NG, not both score",0],["Home over 0.5",1],["Away over 0.5",0]]},
+Handicap:{m:0,o:[["Asian −0.5",1],["Asian −1",1],["Asian +1",0],["European −1",0],["European +1",0]]},
+Corners:{m:0,o:[["Over 7.5",0],["Over 8.5",1],["Over 9.5",1],["Under 10.5",0],["Corner handicap −1.5",0],["First corner",0]]},
+Cards:{m:0,o:[["Over 3.5 cards",0],["Over 4.5 cards",0],["Under 5.5 cards",0]]},
+"1st half":{m:0,o:[["1st half over 0.5",0],["1st half 1X",0],["HT/FT 1/1",0]]}};
+const act=new URLSearchParams(location.search).get('tab')||'Goals';
+let tot=0;const tabs=document.getElementById('tabs');
+for(const k in M){const n=M[k].o.filter(x=>x[1]).length;tot+=n;tabs.insertAdjacentHTML('beforeend',`<a class="${k==act?'on':''}">${k}${n?`<i>${n}</i>`:''}</a>`)}
+document.getElementById('cnt').textContent=tot+' picked';
+const g=M[act],n=g.o.filter(x=>x[1]).length;
+document.getElementById('list').innerHTML=`<div class="oh"><b>${act}</b><span>${n?'Clear':'Select all'}</span></div>`+g.o.map(([t,on])=>`<div class="o ${on?'on':''}"><i class="bx"></i><span>${t}</span></div>`).join('')+(g.m?'':`<div class="warn">No model for ${act.toLowerCase()} yet. These legs show odds and break-even only.</div>`);
+document.getElementById('picked').innerHTML=Object.entries(M).flatMap(([k,v])=>v.o.filter(x=>x[1]).map(x=>`<span class="tag">${x[0]}</span>`)).join('');
+</script></body></html>

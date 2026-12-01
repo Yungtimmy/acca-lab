@@ -6,7 +6,7 @@ import { lagosDate } from "@/lib/data/time";
 import { deriveDoubleChance } from "@/lib/math/devig";
 import { fetchEventMarkets, fetchListed, SportyHttpError, type ListedEvent } from "@/lib/sportybet/catalog";
 import { sameTeam } from "@/lib/sportybet/names";
-import { isMarketKey, legsFromEvent, marketByKey, marketHasModel, type LineChoice, type MarketKey, type Offer } from "@/lib/sportybet/markets";
+import { filterOffers, findBuildOutcome, legsFromEvent, marketByKey, marketHasModel, tabForOutcome, type BuildOutcome, type LineChoice, type MarketKey, type Offer } from "@/lib/sportybet/markets";
 import { MAX_LEGS_CAP, optimizeSlip } from "@/lib/sportybet/optimize";
 import { slipText } from "@/lib/sportybet/share";
 import { sportyTournamentId } from "@/lib/sportybet/tournaments";
@@ -23,6 +23,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     markets?: string[];
     lines?: Partial<Record<MarketKey, LineChoice>>;
+    picks?: Array<{ marketKey?: string; outcomeId?: string; line?: string | null }>;
     targetOdds?: string;
     maxLegs?: number | null;
     fromDate?: string;
@@ -30,8 +31,10 @@ export async function POST(request: Request) {
     minSharp?: number | null;
     onePerMatch?: boolean;
   } | null;
-  const markets = (body?.markets ?? []).filter(isMarketKey);
-  if (markets.length === 0) return NextResponse.json({ ok: false, error: "Pick at least one market." }, { status: 400 });
+  const picks = parsePicks(body?.picks);
+  if (picks.length === 0) return NextResponse.json({ ok: false, error: "Pick at least one outcome." }, { status: 400 });
+  const markets = [...new Set(picks.map((pick) => pick.marketKey))];
+  const lines = linesFor(picks);
   const targetOdds = body?.targetOdds ?? "";
   if (!/^\d+(\.\d+)?$/.test(targetOdds) || Number(targetOdds) <= 1) {
     return NextResponse.json({ ok: false, error: "Set a target above 1." }, { status: 400 });
@@ -94,7 +97,7 @@ export async function POST(request: Request) {
       const event = listed[index];
       try {
         const marketsOnEvent = await fetchEventMarkets(event.eventId);
-        const offers = applySharp(legsFromEvent(marketsOnEvent, markets, body?.lines ?? {}), event, sharp);
+        const offers = filterOffers(applySharp(legsFromEvent(marketsOnEvent, markets, lines), event, sharp), picks);
         if (offers.length) prepared.push({ event, offers });
       } catch (error) {
         if (error instanceof SportyHttpError && (error.status === 403 || error.status === 401)) blocked = true;
@@ -132,11 +135,11 @@ export async function POST(request: Request) {
         marketId: offer.marketId,
         outcomeId: offer.outcomeId,
         specifier: offer.specifier,
-        pick: offer.pick,
+        pick: labelFor(offer) ?? offer.pick,
         odds: leg.odds,
         sharpP: leg.sharpP,
         modeled: marketHasModel(offer.marketKey),
-        group: groupOf(offer.marketKey),
+        group: tabForOffer(offer),
         implied: offer.impliedP === leg.sharpP ? "implied" : "sharp 1X2",
       },
     ];
@@ -158,6 +161,51 @@ export async function POST(request: Request) {
     legs,
     slip: slipText(legs, optimized.combinedOdds),
   });
+}
+
+function parsePicks(value: Array<{ marketKey?: string; outcomeId?: string; line?: string | null }> | undefined): BuildOutcome[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const picks: BuildOutcome[] = [];
+  for (const item of value) {
+    const line = item?.line === undefined || item.line === null || item.line === "" ? null : String(item.line);
+    const found = findBuildOutcome(String(item?.marketKey ?? ""), String(item?.outcomeId ?? ""), line);
+    if (!found || seen.has(found.id)) continue;
+    seen.add(found.id);
+    picks.push(found);
+  }
+  return picks;
+}
+
+function linesFor(picks: BuildOutcome[]): Partial<Record<MarketKey, LineChoice>> {
+  const lines: Partial<Record<MarketKey, string[]>> = {};
+  for (const pick of picks) {
+    if (!pick.line) continue;
+    const list = lines[pick.marketKey] ?? [];
+    if (!list.includes(pick.line)) list.push(pick.line);
+    lines[pick.marketKey] = list;
+  }
+  return lines;
+}
+
+function matchingPick(offer: Offer): BuildOutcome | undefined {
+  return findBuildOutcome(offer.marketKey, offer.outcomeId, specifierLine(offer.specifier));
+}
+
+function labelFor(offer: Offer): string | undefined {
+  return matchingPick(offer)?.label;
+}
+
+function tabForOffer(offer: Offer): string {
+  const pick = matchingPick(offer);
+  const tab = pick ? tabForOutcome(pick) : undefined;
+  return tab?.label ?? marketByKey(offer.marketKey)?.group ?? "Half";
+}
+
+function specifierLine(specifier: string | null): string | null {
+  if (!specifier) return null;
+  const eq = specifier.indexOf("=");
+  return eq === -1 ? specifier : specifier.slice(eq + 1);
 }
 
 function groupOf(key: MarketKey): string {

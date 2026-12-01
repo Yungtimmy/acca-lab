@@ -25,6 +25,9 @@ Read from `GET https://www.sportybet.com/api/ng/factsCenter/event?eventId=sr:mat
 | Half | fh_dnb | 1st Half - Draw No Bet | 64 | null | 4 Home, 5 Away |
 | Half | fh_corners_ou | 1st Half Corners - Over/Under | 177 | `total=3.5` `4.5` `5.5` | 12 Over, 13 Under |
 | Half | fh_corners_1x2 | 1st Half - Corner 1X2 | 173 | null | 1 Home, 2 Draw, 3 Away |
+| Half | htft | Half Time/Full Time | 47 | null | 418 Home/Home, 420 Home/Draw, 422 Home/Away, 424 Draw/Home, 426 Draw/Draw, 428 Draw/Away, 430 Away/Home, 432 Away/Draw, 434 Away/Away |
+
+Read again on Chelsea v Crystal Palace (`sr:match:72221442`) on 1 Dec 2026. Asian handicap includes integer lines (`hcp=-1` is Home −1.0 and Away +1.0). Corner totals on that event start at 8.5, so the Corners tab has no 7.5. European −1 is Home on `hcp=0:1`. European +1 is Home on `hcp=1:0`.
 
 The fixture list is `GET /api/ng/factsCenter/pcUpcomingEvents` with `marketId=1` and a `tournamentId`. Full prices come from `/factsCenter/event`, cached per event for ten minutes. A build reads at most 12 events, lower leagues first.
 

@@ -4,31 +4,12 @@ import { useMemo, useState } from "react";
 import { lagosDate, lagosDayLabel, lagosTime, shiftDate } from "@/lib/data/time";
 import { Decimal } from "@/lib/math/decimal";
 import { formatOdds, formatPct, formatPoints } from "@/lib/math/format";
-import { PICKER, PICKER_CHIPS, type LineChoice, type MarketKey } from "@/lib/sportybet/markets";
+import { BUILD_TABS, type BuildOutcome, type MarketKey } from "@/lib/sportybet/markets";
 import { BOOK_FAILURE, slipText } from "@/lib/sportybet/share";
 import { breakEvenTone } from "@/lib/ui/present";
 
-const GOAL_LINES = ["0.5", "1.5", "2.5", "3.5", "4.5"];
-const CORNER_LINES = ["7.5", "8.5", "9.5", "10.5"];
-
-const PRESETS: Array<{ id: string; label: string; keys: MarketKey[] }> = [
-  { id: "safe", label: "Safe only", keys: ["dc", "ou", "dnb"] },
-  { id: "all", label: "Everything", keys: PICKER_CHIPS.flatMap((chip) => chip.keys) },
-  { id: "goals", label: "Goals", keys: ["ou", "btts", "team_home", "team_away", "exact"] },
-  { id: "corners", label: "Corners & cards", keys: ["corners_ou", "corner_hcp", "first_corner", "cards"] },
-  { id: "clear", label: "Clear", keys: [] },
-];
-
-const DEFAULT_ON: MarketKey[] = ["1x2", "dc", "dnb", "ou", "btts", "team_home", "team_away", "asian_hcp", "corners_ou", "corner_hcp"];
-
-const GROUP_LABEL: Record<string, string> = {
-  result: "Result",
-  goals: "Goals",
-  handicap: "Handicap",
-  corners: "Corners",
-  cards: "Cards",
-  half: "Half time",
-};
+const UNMODELED_NOTE =
+  "Legs showing only break-even come from markets the model doesn't rate yet, so the slip can't say whether it loses money on average.";
 
 type BuiltLeg = {
   eventId: string;
@@ -47,8 +28,6 @@ type BuiltLeg = {
   group: string;
 };
 
-type Coverage = { group: string; found: number; looked: number };
-
 type BuiltSlip = {
   ok: boolean;
   error?: string | null;
@@ -59,7 +38,6 @@ type BuiltSlip = {
   breakEven?: string | null;
   ev?: string | null;
   modeled?: boolean;
-  coverage?: Coverage[];
   legs?: BuiltLeg[];
   slip?: string;
 };
@@ -69,39 +47,25 @@ export function BuildView() {
   const lastDay = shiftDate(today, 14);
   const [fromDate, setFromDate] = useState(today);
   const [toDate, setToDate] = useState(today);
-  const [selected, setSelected] = useState<MarketKey[]>(DEFAULT_ON);
-  const [goalLines, setGoalLines] = useState<string[]>(["1.5", "2.5"]);
-  const [cornerLines, setCornerLines] = useState<string[]>(["8.5", "9.5"]);
+  const [tab, setTab] = useState(BUILD_TABS[1]?.id ?? BUILD_TABS[0].id);
+  const [selected, setSelected] = useState<string[]>(() => BUILD_TABS.flatMap((group) => group.outcomes.filter((outcome) => outcome.on).map((outcome) => outcome.id)));
   const [target, setTarget] = useState("10");
   const [maxLegs, setMaxLegs] = useState("12");
   const [minSharp, setMinSharp] = useState("75");
-  const [onePerMatch, setOnePerMatch] = useState(true);
   const [pending, setPending] = useState(false);
   const [slip, setSlip] = useState<BuiltSlip | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
+  const active = BUILD_TABS.find((group) => group.id === tab) ?? BUILD_TABS[0];
+  const chosen = useMemo(() => BUILD_TABS.flatMap((group) => group.outcomes.filter((outcome) => selected.includes(outcome.id))), [selected]);
   const legs = slip?.legs ?? [];
   const text = slip?.slip || (legs.length ? slipText(legs, slip?.combinedOdds ?? null) : "");
   const showModel = Boolean(slip?.modeled && slip.hitChance && slip.breakEven);
   const tone = showModel ? breakEvenTone(new Decimal(slip!.hitChance!), new Decimal(slip!.breakEven!)) : "none";
-  const onCount = useMemo(() => PICKER_CHIPS.filter((chip) => chip.keys.every((key) => selected.includes(key)) && chip.keys.some((key) => selected.includes(key))).length, [selected]);
-
-  function chipOn(keys: MarketKey[]) {
-    return keys.every((key) => selected.includes(key));
-  }
-
-  function toggleChip(keys: MarketKey[]) {
-    setSelected((current) => {
-      const on = keys.every((key) => current.includes(key));
-      return on ? current.filter((key) => !keys.includes(key)) : [...new Set([...current, ...keys])];
-    });
-  }
-
-  function applyPreset(keys: MarketKey[]) {
-    setSelected(keys);
-  }
+  const sharpLegs = legs.filter((leg) => leg.modeled).length;
+  const activeOn = active.outcomes.filter((outcome) => selected.includes(outcome.id)).length;
 
   function pickFrom(value: string) {
     if (!value) return;
@@ -115,8 +79,13 @@ export function BuildView() {
     if (value < fromDate) setFromDate(value);
   }
 
-  function toggleLine(list: string[], line: string, setList: (next: string[]) => void) {
-    setList(list.includes(line) ? list.filter((item) => item !== line) : [...list, line]);
+  function toggle(id: string) {
+    setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  }
+
+  function setActive(on: boolean) {
+    const ids = active.outcomes.map((outcome) => outcome.id);
+    setSelected((current) => (on ? [...new Set([...current, ...ids])] : current.filter((id) => !ids.includes(id))));
   }
 
   async function build() {
@@ -125,23 +94,16 @@ export function BuildView() {
     setLink(null);
     setNote(null);
     setSlip(null);
-    const lines: Partial<Record<MarketKey, LineChoice>> = {
-      ou: goalLines.length ? goalLines : "all",
-      team_home: goalLines.length ? goalLines : "all",
-      team_away: goalLines.length ? goalLines : "all",
-      corners_ou: cornerLines.length ? cornerLines : "all",
-    };
     try {
       const response = await fetch("/api/sportybet/build", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          markets: selected,
-          lines,
+          picks: chosen.map((outcome) => ({ marketKey: outcome.marketKey, outcomeId: outcome.outcomeId, line: outcome.line })),
           targetOdds: target,
           maxLegs: Number(maxLegs) || 12,
           minSharp: Number(minSharp) > 0 ? Number(minSharp) / 100 : 0,
-          onePerMatch,
+          onePerMatch: true,
           fromDate,
           toDate,
         }),
@@ -179,78 +141,52 @@ export function BuildView() {
     setNote("Copied.");
   }
 
-  const goalsOn = selected.includes("ou") || selected.includes("team_home");
-  const cornersOn = selected.includes("corners_ou");
-
   return (
     <div className="stack page build-page">
       <section>
         <h1>Build</h1>
-        <p className="sub">Tick every market you would take. The builder picks the legs with the best sharp chance until it reaches your target.</p>
+        <p className="sub">Pick the outcomes you would take from any market. The builder fills the slip until it hits your target odds.</p>
       </section>
 
       <section>
         <h2>
-          Markets <small>{onCount} of {PICKER_CHIPS.length} on</small>
+          Markets <small>{chosen.length} picked</small>
         </h2>
-        <div className="chips" aria-label="Presets">
-          {PRESETS.map((preset) => {
-            const same = sameKeys(selected, preset.keys);
+        <div className="mt" role="tablist" aria-label="Markets">
+          {BUILD_TABS.map((group) => {
+            const count = group.outcomes.filter((outcome) => selected.includes(outcome.id)).length;
+            const on = group.id === active.id;
             return (
-              <button key={preset.id} type="button" className={same ? "chip on" : "chip"} onClick={() => applyPreset(preset.keys)}>
-                {preset.label}
+              <button key={group.id} type="button" role="tab" aria-selected={on} className={on ? "on" : ""} onClick={() => setTab(group.id)}>
+                {group.label}
+                {count > 0 ? <i>{count}</i> : null}
               </button>
             );
           })}
         </div>
-        <div className="card mk">
-          {PICKER.map((group) => {
-            const on = group.chips.filter((chip) => chipOn(chip.keys)).length;
-            return (
-              <div className="g" key={group.id}>
-                <div className="gh">
-                  <b>{group.label}</b>
-                  <small>
-                    {on} of {group.chips.length}
-                  </small>
-                </div>
-                <div className="wrap">
-                  {group.chips.map((chip) => (
-                    <button
-                      key={chip.id}
-                      type="button"
-                      className={chipOn(chip.keys) ? "chip on" : "chip"}
-                      aria-pressed={chipOn(chip.keys)}
-                      onClick={() => toggleChip(chip.keys)}
-                    >
-                      {chip.label}
-                    </button>
-                  ))}
-                </div>
-                {group.id === "goals" && goalsOn ? (
-                  <div className="lines">
-                    Lines
-                    {GOAL_LINES.map((line) => (
-                      <button key={line} type="button" className={goalLines.includes(line) ? "ln on" : "ln"} onClick={() => toggleLine(goalLines, line, setGoalLines)}>
-                        {line}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-                {group.id === "corners" && cornersOn ? (
-                  <div className="lines">
-                    Lines
-                    {CORNER_LINES.map((line) => (
-                      <button key={line} type="button" className={cornerLines.includes(line) ? "ln on" : "ln"} onClick={() => toggleLine(cornerLines, line, setCornerLines)}>
-                        {line}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
+        <div className="card ol">
+          <div className="oh">
+            <b>{active.label}</b>
+            <button type="button" onClick={() => setActive(activeOn === 0)}>
+              {activeOn > 0 ? "Clear" : "Select all"}
+            </button>
+          </div>
+          {active.outcomes.map((outcome) => (
+            <OutcomeRow key={outcome.id} outcome={outcome} on={selected.includes(outcome.id)} onToggle={() => toggle(outcome.id)} />
+          ))}
+          {active.modeled ? null : (
+            <p className="model-note">No model for {active.label.toLowerCase()} yet. These legs show odds and break-even only.</p>
+          )}
         </div>
+        {chosen.length > 0 ? (
+          <div className="picked">
+            {chosen.map((outcome) => (
+              <button key={outcome.id} type="button" className="tag" onClick={() => toggle(outcome.id)}>
+                {outcome.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </section>
 
       <section>
@@ -300,30 +236,19 @@ export function BuildView() {
             </div>
           </div>
         </div>
-        <div className="card">
-          <div className="row">
-            <div className="grow">
-              <b>One leg per match</b>
-              <div className="note">Stops two markets from the same game, which rise and fall together</div>
-            </div>
-            <button type="button" className={onePerMatch ? "sw on" : "sw"} aria-pressed={onePerMatch} aria-label="One leg per match" onClick={() => setOnePerMatch((value) => !value)} />
-          </div>
-        </div>
-        <button type="button" className="btn" disabled={pending || selected.length === 0} onClick={build}>
+        <button type="button" className="btn" disabled={pending || chosen.length === 0} onClick={build}>
           {pending ? "Building…" : "Build slip"}
         </button>
       </section>
 
-      {slip?.error ? (
-        <p className="note">{slip.blocked ? "SportyBet blocked this network. Copy the slip once prices load." : slip.error}</p>
-      ) : null}
+      {slip?.error ? <p className="note">{slip.blocked ? "SportyBet blocked this network. Copy the slip once prices load." : slip.error}</p> : null}
 
       {legs.length > 0 ? (
         <section>
           <h2>Your slip</h2>
           <div className="card">
             {legs.map((leg, index) => (
-              <div className="leg" key={`${leg.eventId}-${leg.outcomeId}-${index}`}>
+              <div className="leg" key={`${leg.eventId}-${leg.outcomeId}-${leg.specifier ?? ""}-${index}`}>
                 <div className="t">
                   <b>{leg.pick}</b>
                   <span className="mono">{formatOdds(leg.odds)}</span>
@@ -332,8 +257,12 @@ export function BuildView() {
                   {leg.home} v {leg.away} · {lagosDayLabel(leg.kickoff)} {lagosTime(leg.kickoff)}
                 </div>
                 <div className="p">
-                  <span className="tag">{GROUP_LABEL[leg.group] ?? leg.group}</span>
-                  {leg.modeled ? <span className="tag g">{formatPct(leg.sharpP, 0)} sharp</span> : null}
+                  <span className="tag">{leg.group}</span>
+                  {leg.modeled ? (
+                    <span className="tag g">{formatPct(leg.sharpP, 0)} sharp</span>
+                  ) : (
+                    <span className="tag">Break-even {formatPct(new Decimal(1).div(leg.odds), 0)}</span>
+                  )}
                 </div>
               </div>
             ))}
@@ -344,12 +273,10 @@ export function BuildView() {
               <b>{slip?.combinedOdds ? formatOdds(slip.combinedOdds) : "—"}</b>
             </div>
             <div className="kv">
-              <span>Legs</span>
-              <b>{legs.length}</b>
-            </div>
-            <div className="kv">
-              <span>Break-even</span>
-              <b>{slip?.breakEven ? formatPct(slip.breakEven, 1) : "—"}</b>
+              <span>Legs with a sharp chance</span>
+              <b>
+                {sharpLegs} of {legs.length}
+              </b>
             </div>
             {showModel ? (
               <>
@@ -364,22 +291,7 @@ export function BuildView() {
               </>
             ) : null}
           </div>
-          {slip?.coverage && slip.coverage.length > 0 ? (
-            <div className="cov">
-              <div>
-                <span>Markets found today</span>
-                <span />
-              </div>
-              {slip.coverage.map((row) => (
-                <div key={row.group}>
-                  <span>{GROUP_LABEL[row.group] ?? row.group}</span>
-                  <span>
-                    {row.found} of {row.looked}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : null}
+          {sharpLegs < legs.length ? <p className="note">{UNMODELED_NOTE}</p> : null}
           {slip?.targetMet === false ? <p className="note">No combination reached the target within the leg cap.</p> : null}
           <div className="pair">
             <button type="button" className="btn q" onClick={() => copy(text)}>
@@ -404,10 +316,13 @@ export function BuildView() {
   );
 }
 
-function sameKeys(selected: MarketKey[], keys: MarketKey[]): boolean {
-  const a = [...selected].sort().join(",");
-  const b = [...keys].sort().join(",");
-  return a === b;
+function OutcomeRow({ outcome, on, onToggle }: { outcome: BuildOutcome; on: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className={on ? "o on" : "o"} aria-pressed={on} onClick={onToggle}>
+      <i className="bx" />
+      <span>{outcome.label}</span>
+    </button>
+  );
 }
 
 function stepTarget(current: string, delta: number): string {
