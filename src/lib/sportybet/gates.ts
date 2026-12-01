@@ -31,7 +31,10 @@ export const HIGH_DRAW_LEAGUES: Readonly<Record<string, string>> = {
   ligue2: "Ligue 2",
 };
 
-export type Gate = "value" | "draw" | "draw-league" | "short" | "away-favourite" | "half" | "no-sharp";
+export type Gate = "value" | "draw" | "draw-league" | "low-goals" | "short" | "away-favourite" | "half" | "no-sharp";
+
+/** Fair P(over 2.5) below this means the match is priced as under-heavy, so 12 is blocked. */
+export const LOW_GOALS_OVER = 0.5;
 
 export type Side = "1" | "X" | "2" | "1X" | "12" | "X2" | "other";
 
@@ -46,7 +49,9 @@ export type Candidate = {
   homeP: number | null;
   drawP: number | null;
   awayP: number | null;
-  /** The user ticked this market. Required before a no-sharp or 1st-half leg can pass. */
+  /** De-vigged P(over 2.5). Null when that line was not stored. */
+  over25?: number | null;
+  /** The user ticked a market with no sharp source. 1st-half legs stay blocked either way. */
   explicit: boolean;
 };
 
@@ -74,7 +79,7 @@ export function isHalfMarket(marketKey: string): boolean {
 
 export function reviewCandidate(candidate: Candidate): { ok: boolean; dropped: Gate[] } {
   const dropped: Gate[] = [];
-  if (isHalfMarket(candidate.marketKey) && !candidate.explicit) dropped.push("half");
+  if (isHalfMarket(candidate.marketKey)) dropped.push("half");
   const sharpSourced = candidate.marketKey === "1x2" || candidate.marketKey === "dc";
   if (candidate.fairP === null || !Number.isFinite(candidate.fairP) || candidate.fairP <= 0) {
     if (sharpSourced || !candidate.explicit) dropped.push("no-sharp");
@@ -87,6 +92,7 @@ export function reviewCandidate(candidate: Candidate): { ok: boolean; dropped: G
     const favourite = Math.max(candidate.homeP ?? 0, candidate.awayP ?? 0);
     const drawOk = candidate.drawP !== null && candidate.drawP < DRAW_MAX && favourite + 1e-9 >= FAVOURITE_MIN;
     if (!drawOk) dropped.push("draw");
+    if (candidate.over25 != null && candidate.over25 < LOW_GOALS_OVER) dropped.push("low-goals");
   }
   if (candidate.odds < SHORT_ODDS && value + 1e-9 < SHORT_VALUE_MIN) dropped.push("short");
   const awaySide = candidate.side === "2" || candidate.side === "X2";

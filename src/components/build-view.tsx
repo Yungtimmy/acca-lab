@@ -239,9 +239,13 @@ export function BuildView() {
             </div>
           </div>
           <div className="field">
-            <label htmlFor="max-legs">Max legs</label>
-            <div className="input">
-              <input id="max-legs" inputMode="numeric" value={maxLegs} onChange={(event) => setMaxLegs(event.target.value.replace(/[^\d]/g, "").slice(0, 2))} />
+            <label>Max legs</label>
+            <div className="chips" aria-label="Max legs">
+              {["4", "5", "6"].map((value) => (
+                <button key={value} type="button" className={maxLegs === value ? "chip on" : "chip"} onClick={() => setMaxLegs(value)}>
+                  {value}
+                </button>
+              ))}
             </div>
           </div>
           <button type="button" className="btn" disabled={pending || selected.length === 0} onClick={build}>
@@ -261,6 +265,13 @@ export function BuildView() {
 
       {legs.length > 0 ? (
         <section>
+          <div className="card pad">
+            <span className="meta">Chance the slip wins</span>
+            <b className="big">{slip?.hitChance ? formatPct(slip.hitChance, 1) : "—"}</b>
+            <p className="note">
+              {legs.length === 1 ? "1 leg." : `${legs.length} legs.`} Each added leg multiplies this chance by that leg&apos;s own chance, so it falls quickly.
+            </p>
+          </div>
           <div className="card">
             {legs.map((leg, index) => (
               <div className="row leg" key={`${leg.eventId}-${leg.marketId}-${leg.outcomeId}`}>

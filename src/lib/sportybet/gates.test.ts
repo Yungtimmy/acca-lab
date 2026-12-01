@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reviewCandidate, type Candidate, type Gate } from "./gates";
+import { leagueTrust } from "./league-trust";
 
 /**
  * Sharp 1X2 numbers below are test fixtures, not a recorded Pinnacle pull.
@@ -77,6 +78,26 @@ describe("founder slip gates", () => {
   it("still blocks a Championship 12 that won, because that league is high-draw", () => {
     const review = reviewCandidate(sharp("championship", "lower", "dc", "12", 1.32, { home: 0.55, draw: 0.18, away: 0.27 }));
     expect(review.dropped).toEqual(["draw-league"]);
+  });
+
+  it("blocks 12 when the over 2.5 price says the match is under-heavy", () => {
+    const review = reviewCandidate({
+      ...sharp("laliga", "top", "dc", "12", 1.31, { home: 0.62, draw: 0.18, away: 0.2 }),
+      over25: 0.42,
+    });
+    expect(review.dropped).toEqual(["low-goals"]);
+  });
+
+  it("blocks a ticked 1st-half leg until that market has a model", () => {
+    const review = reviewCandidate(sharp("league1", "lower", "fh_dc", "X2", 1.4, { home: 0.1, draw: 0.08, away: 0.82 }, true));
+    expect(review.ok).toBe(false);
+    expect(review.dropped).toContain("half");
+  });
+
+  it("shrinks only the leagues the backtest found overconfident", () => {
+    expect(leagueTrust("league2")).toBeLessThan(1);
+    expect(leagueTrust("epl")).toBe(1);
+    expect(leagueTrust("unknown")).toBe(1);
   });
 
   it("lets a ticked corners leg through with no fair chance", () => {

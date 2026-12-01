@@ -6,6 +6,7 @@ import { lagosDate } from "@/lib/data/time";
 import { deriveDoubleChance } from "@/lib/math/devig";
 import { fetchEventMarkets, fetchListed, SportyHttpError, type ListedEvent } from "@/lib/sportybet/catalog";
 import { reviewCandidate, sideOf } from "@/lib/sportybet/gates";
+import { leagueTrust } from "@/lib/sportybet/league-trust";
 import { sameTeam } from "@/lib/sportybet/names";
 import { isMarketKey, legsFromEvent, type LineChoice, type MarketKey, type Offer } from "@/lib/sportybet/markets";
 import { DEFAULT_MAX_LEGS, MAX_LEGS_CAP, optimizeSlip } from "@/lib/sportybet/optimize";
@@ -187,29 +188,41 @@ function offerKey(offer: Offer): string {
   return `${offer.marketId}:${offer.specifier ?? ""}:${offer.outcomeId}`;
 }
 
-type Sharp1x2 = { homeName: string; awayName: string; kickoff: number; home: string; draw: string; away: string };
+type Sharp1x2 = { homeName: string; awayName: string; kickoff: number; home: string; draw: string; away: string; over25: string | null };
 
 async function sharpIndex(): Promise<Sharp1x2[]> {
   const index: Sharp1x2[] = [];
   try {
     const board = await loadBoard();
-    const grouped = new Map<string, { home: string; away: string; kickoff: number; homeP?: string; drawP?: string; awayP?: string }>();
+    const grouped = new Map<string, { home: string; away: string; kickoff: number; homeP?: string; drawP?: string; awayP?: string; over25?: string }>();
     for (const leg of board.legs) {
-      if (leg.market !== "h2h" || !leg.sharpP) continue;
+      if (!leg.sharpP) continue;
       const row = grouped.get(leg.fixtureId) ?? {
         home: leg.home,
         away: leg.away,
         kickoff: new Date(leg.kickoff).getTime(),
       };
-      const pick = leg.pick.toLowerCase();
-      if (pick === "draw") row.drawP = leg.sharpP;
-      else if (sameTeam(leg.pick, leg.home)) row.homeP = leg.sharpP;
-      else if (sameTeam(leg.pick, leg.away)) row.awayP = leg.sharpP;
+      if (leg.market === "h2h") {
+        const pick = leg.pick.toLowerCase();
+        if (pick === "draw") row.drawP = leg.sharpP;
+        else if (sameTeam(leg.pick, leg.home)) row.homeP = leg.sharpP;
+        else if (sameTeam(leg.pick, leg.away)) row.awayP = leg.sharpP;
+      } else if (leg.market === "totals" && leg.line === "2.50" && leg.pick.toLowerCase().startsWith("over")) {
+        row.over25 = leg.sharpP;
+      }
       grouped.set(leg.fixtureId, row);
     }
     for (const row of grouped.values()) {
       if (!row.homeP || !row.drawP || !row.awayP) continue;
-      index.push({ homeName: row.home, awayName: row.away, kickoff: row.kickoff, home: row.homeP, draw: row.drawP, away: row.awayP });
+      index.push({
+        homeName: row.home,
+        awayName: row.away,
+        kickoff: row.kickoff,
+        home: row.homeP,
+        draw: row.drawP,
+        away: row.awayP,
+        over25: row.over25 ?? null,
+      });
     }
   } catch {
     return index;
@@ -232,7 +245,7 @@ function acceptedOffers(offers: Offer[], event: ListedEvent & { leagueId: string
   const tier = (LEAGUES.find((league) => league.id === event.leagueId)?.tier ?? "other") as LeagueTier | "other";
   const priced: PricedOffer[] = [];
   for (const offer of offers) {
-    const fairText = fairPrice(offer, found, derived);
+    const fairText = scaleTrust(fairPrice(offer, found, derived), event.leagueId);
     const review = reviewCandidate({
       leagueId: event.leagueId,
       tier,
@@ -243,6 +256,7 @@ function acceptedOffers(offers: Offer[], event: ListedEvent & { leagueId: string
       homeP: found ? Number(found.home) : null,
       drawP: found ? Number(found.draw) : null,
       awayP: found ? Number(found.away) : null,
+      over25: found?.over25 ? Number(found.over25) : null,
       explicit: selected.includes(offer.marketKey),
     });
     if (!review.ok) continue;
@@ -256,6 +270,11 @@ function acceptedOffers(offers: Offer[], event: ListedEvent & { leagueId: string
     });
   }
   return priced;
+}
+
+function scaleTrust(fair: string | null, leagueId: string): string | null {
+  if (fair === null) return null;
+  return (Number(fair) * leagueTrust(leagueId)).toFixed(6);
 }
 
 function fairPrice(
