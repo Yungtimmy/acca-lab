@@ -1,7 +1,7 @@
-import { BuildView } from "@/components/build-view";
+import { HomeView } from "@/components/home-view";
 
 export const dynamic = "force-dynamic";
 
 export default function HomePage() {
-  return <BuildView />;
+  return <HomeView />;
 }

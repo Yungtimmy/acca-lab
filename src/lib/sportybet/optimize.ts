@@ -1,8 +1,9 @@
 import { D, Decimal } from "@/lib/math/decimal";
+import { MAX_LEGS_PER_LEAGUE, PREFERRED_HIGH, PREFERRED_LOW } from "./gates";
 
 /** Combined SportyBet odds may sit up to 10% above the target. */
 export const ODDS_BAND = 0.1;
-export const DEFAULT_MAX_LEGS = 12;
+export const DEFAULT_MAX_LEGS = 6;
 export const MAX_LEGS_CAP = 15;
 const SEARCH_CAP = 20;
 
@@ -10,8 +11,13 @@ export type OutcomeQuote = {
   side: string;
   sharpP: string;
   odds: string;
+  marketKey?: string;
   /** Lower numbers are the lower European leagues and are preferred when chances tie. */
   leagueRank?: number;
+  leagueId?: string;
+  kickoffMs?: number;
+  /** False when the user ticked a market that has no sharp price. */
+  fair?: boolean;
 };
 
 export type OptimizeMatch = {
@@ -40,10 +46,14 @@ export type OptimizeResult = {
 type Item = {
   matchId: string;
   side: string;
+  marketKey: string;
   sharpP: number;
   odds: number;
   edge: number;
   leagueRank: number;
+  leagueId: string;
+  kickoffMs: number;
+  fair: boolean;
   sharpText: string;
   oddsText: string;
 };
@@ -55,25 +65,35 @@ type Half = {
   logHit: number;
   minEdge: number;
   edgeSum: number;
+  preferred: number;
+  unfair: number;
+  kickMin: number;
+  kickMax: number;
 };
 
 /**
- * One outcome per match. The chosen price is the highest chance that is still
- * long enough for the target, then the subset with the highest combined chance
- * while the book price clears the target (up to 10% over).
- * Ties prefer lower leagues, then the least-negative edge.
+ * One outcome per match. Among slips that clear the target, take the fewest legs,
+ * then the highest combined fair chance. Prices from 1.30 to 1.60 win a tie,
+ * and kickoffs are spread when the chance is the same. At most two legs share a league.
  */
 export function optimizeSlip(
   matches: OptimizeMatch[],
-  input: { targetOdds: string; maxLegs?: number | null },
+  input: { targetOdds: string; maxLegs?: number | null; minSharp?: number | null; onePerMatch?: boolean },
 ): OptimizeResult {
   const target = D(input.targetOdds);
   if (target.lte(1)) return emptyResult();
   const maxLegs = clampLegs(input.maxLegs);
+  const minSharp = input.minSharp ?? 0;
+  const onePerMatch = input.onePerMatch !== false;
   const hi = target.mul(new Decimal(1).plus(ODDS_BAND));
-  const chosen = matches
-    .map((match) => bestSide(match, target, maxLegs))
-    .filter((item): item is Item => item !== null);
+  const chosen = matches.flatMap((match) => {
+    const first = bestSide(match, target, maxLegs, minSharp);
+    if (!first) return [];
+    if (onePerMatch) return [first];
+    const rest = { ...match, outcomes: match.outcomes.filter((outcome) => outcome.marketKey !== first.marketKey) };
+    const second = bestSide(rest, target, maxLegs, minSharp);
+    return second ? [first, second] : [first];
+  });
   const pool = capPool(chosen);
   const band = search(pool, maxLegs, {
     accept: (logOdds) => logOdds >= Math.log(Number(target.toString())) - 1e-8 && logOdds <= Math.log(Number(hi.toString())) + 1e-8,
@@ -103,20 +123,25 @@ export function optimizeSlip(
   return priceLegs(picked.items, target, hi);
 }
 
-function bestSide(match: OptimizeMatch, target: Decimal, maxLegs: number): Item | null {
+function bestSide(match: OptimizeMatch, target: Decimal, maxLegs: number, minSharp = 0): Item | null {
   const valid: Item[] = [];
   for (const outcome of match.outcomes) {
     if (!/^\d+(\.\d+)?$/.test(outcome.sharpP) || !/^\d+(\.\d+)?$/.test(outcome.odds)) continue;
     const sharpP = Number(outcome.sharpP);
     const odds = Number(outcome.odds);
     if (!Number.isFinite(sharpP) || !Number.isFinite(odds) || sharpP <= 0 || sharpP >= 1 || odds <= 1) continue;
+    if (sharpP + 1e-9 < minSharp) continue;
     valid.push({
       matchId: match.matchId,
       side: outcome.side,
+      marketKey: outcome.marketKey ?? outcome.side,
       sharpP,
       odds,
       edge: sharpP * odds,
       leagueRank: outcome.leagueRank ?? 5,
+      leagueId: outcome.leagueId ?? "",
+      kickoffMs: outcome.kickoffMs ?? 0,
+      fair: outcome.fair !== false,
       sharpText: outcome.sharpP,
       oddsText: outcome.odds,
     });
@@ -127,8 +152,13 @@ function bestSide(match: OptimizeMatch, target: Decimal, maxLegs: number): Item 
   const high = Math.max(needed * 2.2, 1.8);
   const useful = valid.filter((item) => item.odds >= low && item.odds <= high);
   const pool = useful.length > 0 ? useful : valid;
-  pool.sort((a, b) => b.sharpP - a.sharpP || a.leagueRank - b.leagueRank || a.odds - b.odds);
+  pool.sort((a, b) => b.edge - a.edge || bandDistance(a.odds) - bandDistance(b.odds) || b.sharpP - a.sharpP);
   return pool[0];
+}
+
+function bandDistance(odds: number): number {
+  if (odds >= PREFERRED_LOW && odds <= PREFERRED_HIGH) return 0;
+  return Math.min(Math.abs(odds - PREFERRED_LOW), Math.abs(odds - PREFERRED_HIGH));
 }
 
 function capPool(items: Item[]): Item[] {
@@ -159,6 +189,10 @@ function enumerate(items: Item[], maxLegs: number): Half[] {
     let logHit = 0;
     let minEdge = Number.POSITIVE_INFINITY;
     let edgeSum = 0;
+    let preferred = 0;
+    let unfair = 0;
+    let kickMin = Number.POSITIVE_INFINITY;
+    let kickMax = 0;
     let tooMany = false;
     for (let index = 0; index < items.length; index += 1) {
       if ((mask & (1 << index)) === 0) continue;
@@ -172,15 +206,38 @@ function enumerate(items: Item[], maxLegs: number): Half[] {
       logHit += Math.log(item.sharpP);
       edgeSum += item.edge;
       if (item.edge < minEdge) minEdge = item.edge;
+      if (item.odds >= PREFERRED_LOW && item.odds <= PREFERRED_HIGH) preferred += 1;
+      if (!item.fair) unfair += 1;
+      if (item.kickoffMs > 0) {
+        kickMin = Math.min(kickMin, item.kickoffMs);
+        kickMax = Math.max(kickMax, item.kickoffMs);
+      }
     }
     if (tooMany) continue;
-    halves.push({ mask, count, logOdds, logHit, minEdge: count ? minEdge : 0, edgeSum });
+    halves.push({
+      mask,
+      count,
+      logOdds,
+      logHit,
+      minEdge: count ? minEdge : 0,
+      edgeSum,
+      preferred,
+      unfair,
+      kickMin: kickMin === Number.POSITIVE_INFINITY ? 0 : kickMin,
+      kickMax,
+    });
   }
   return halves;
 }
 
-function rank(next: { logHit: number; minEdge: number; edgeSum: number }, prev: { logHit: number; minEdge: number; edgeSum: number }): number {
+function rank(next: Half, prev: Half): number {
+  if (next.unfair !== prev.unfair) return next.unfair - prev.unfair;
+  if (next.count !== prev.count) return next.count - prev.count;
   if (Math.abs(next.logHit - prev.logHit) > 1e-12) return prev.logHit - next.logHit;
+  if (next.preferred !== prev.preferred) return prev.preferred - next.preferred;
+  const nextSpread = next.kickMax - next.kickMin;
+  const prevSpread = prev.kickMax - prev.kickMin;
+  if (nextSpread !== prevSpread) return prevSpread - nextSpread;
   if (Math.abs(next.minEdge - prev.minEdge) > 1e-12) return prev.minEdge - next.minEdge;
   return prev.edgeSum - next.edgeSum;
 }
@@ -205,6 +262,7 @@ function search(
     for (const right of rights) {
       const count = left.count + right.count;
       if (count === 0 || count > maxLegs) continue;
+      if (!leagueOk(leftItems, left.mask, rightItems, right.mask)) continue;
       const logOdds = left.logOdds + right.logOdds;
       if (!rule.accept(logOdds)) continue;
       const score: Half = {
@@ -214,6 +272,10 @@ function search(
         logHit: left.logHit + right.logHit,
         minEdge: combinedMin(left, right),
         edgeSum: left.edgeSum + right.edgeSum,
+        preferred: left.preferred + right.preferred,
+        unfair: left.unfair + right.unfair,
+        kickMin: combinedKick(left.kickMin, right.kickMin, Math.min),
+        kickMax: combinedKick(left.kickMax, right.kickMax, Math.max),
       };
       if (best && rule.better(score, best.score) >= 0) continue;
       const odds = decimalOdds(leftItems, left.mask).mul(decimalOdds(rightItems, right.mask));
@@ -223,6 +285,23 @@ function search(
   }
   if (!best) return null;
   return { items: [...masked(leftItems, best.left.mask), ...masked(rightItems, best.right.mask)] };
+}
+
+function leagueOk(leftItems: Item[], leftMask: number, rightItems: Item[], rightMask: number): boolean {
+  const counts = new Map<string, number>();
+  for (const item of [...masked(leftItems, leftMask), ...masked(rightItems, rightMask)]) {
+    if (!item.leagueId) continue;
+    const next = (counts.get(item.leagueId) ?? 0) + 1;
+    if (next > MAX_LEGS_PER_LEAGUE) return false;
+    counts.set(item.leagueId, next);
+  }
+  return true;
+}
+
+function combinedKick(left: number, right: number, pick: (a: number, b: number) => number): number {
+  if (!left) return right;
+  if (!right) return left;
+  return pick(left, right);
 }
 
 function combinedMin(left: Half, right: Half): number {
@@ -249,6 +328,7 @@ function priceLegs(items: Item[], target: Decimal, hi: Decimal): OptimizeResult 
   const ordered = [...items].sort((a, b) => a.matchId.localeCompare(b.matchId) || a.side.localeCompare(b.side));
   let combined = new Decimal(1);
   let hit = new Decimal(1);
+  const fair = ordered.every((item) => item.fair);
   for (const item of ordered) {
     combined = combined.mul(item.oddsText);
     hit = hit.mul(item.sharpText);
@@ -264,9 +344,9 @@ function priceLegs(items: Item[], target: Decimal, hi: Decimal): OptimizeResult 
       edge: D(item.sharpText).mul(item.oddsText).minus(1).toFixed(6),
     })),
     combinedOdds: combined.toFixed(6),
-    hitChance: hit.toFixed(6),
+    hitChance: fair ? hit.toFixed(6) : null,
     breakEven: breakEven.toFixed(6),
-    ev: ev.toFixed(6),
+    ev: fair ? ev.toFixed(6) : null,
     targetMet: combined.gte(target),
     withinBand: combined.gte(target) && combined.lte(hi),
   };

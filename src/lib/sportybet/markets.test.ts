@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAllowedShare, legsFromEvent } from "./markets";
+import { BUILD_OUTCOMES, BUILD_TABS, filterOffers, isAllowedShare, legsFromEvent } from "./markets";
 
 const SAMPLE = [
   { id: "10", status: 0, specifier: null, desc: "Double Chance", outcomes: [
@@ -35,6 +35,45 @@ describe("SportyBet market mapping", () => {
       ["166", "total=10.5", "12", "1.88"],
     ]);
     expect(legs.find((leg) => leg.marketId === "18")?.impliedP).toBe((1 / 1.72).toFixed(6));
+  });
+
+  it("reads cards, corner handicap, and exact goals from the ids on the event", () => {
+    const legs = legsFromEvent(
+      [
+        { id: "139", status: 0, specifier: "total=3.5", outcomes: [{ id: "12", desc: "Over 3.5", odds: "1.80", isActive: 1 }] },
+        { id: "165", status: 0, specifier: "hcp=-1.5", outcomes: [{ id: "1714", desc: "Home (-1.5)", odds: "1.90", isActive: 1 }] },
+        { id: "21", status: 0, specifier: "variant=sr:exact_goals:6+", outcomes: [{ id: "sr:exact_goals:6+:70", desc: "2", odds: "3.40", isActive: 1 }] },
+      ],
+      ["cards", "corner_hcp", "exact"],
+    );
+    expect(legs.map((leg) => leg.marketId)).toEqual(["139", "165", "21"]);
+    expect(legs[2].outcomeId).toBe("sr:exact_goals:6+:70");
+  });
+
+  it("keeps a ticked side and drops the other side of the same line", () => {
+    const offers = legsFromEvent(
+      [{ id: "18", status: 0, specifier: "total=1.5", outcomes: [
+        { id: "12", desc: "Over 1.5", odds: "1.15", isActive: 1 },
+        { id: "13", desc: "Under 1.5", odds: "5.90", isActive: 1 },
+      ]}],
+      ["ou"],
+      { ou: ["1.5"] },
+    );
+    const over = BUILD_OUTCOMES.find((outcome) => outcome.id === "ou-12-1.5");
+    expect(filterOffers(offers, [over!]).map((offer) => offer.outcomeId)).toEqual(["12"]);
+  });
+
+  it("lists only lines SportyBet returned, with the reference ticks", () => {
+    const labels = BUILD_OUTCOMES.map((outcome) => outcome.label);
+    expect(labels).not.toContain("Over 7.5");
+    expect(labels).toContain("Over 8.5");
+    expect(labels).toContain("Asian −1");
+    expect(labels).toContain("HT/FT 1/1");
+    expect(BUILD_TABS.find((tab) => tab.id === "corners")?.modeled).toBe(false);
+    expect(BUILD_TABS.find((tab) => tab.id === "goals")?.modeled).toBe(true);
+    const asian = BUILD_OUTCOMES.find((outcome) => outcome.label === "Asian +1");
+    expect(isAllowedShare("16", asian!.outcomeId, `hcp=${asian!.line}`)).toBe(true);
+    expect(isAllowedShare("47", "418", null)).toBe(true);
   });
 
   it("only allows share ids that the event catalogue uses", () => {

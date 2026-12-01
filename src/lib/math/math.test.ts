@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { priceAcca, naiveHitRate } from "./acca";
-import { consensusProbabilities, deriveDoubleChance, devigMultiplicative, exchangeMidOdds } from "./devig";
+import { consensusProbabilities, deriveDoubleChance, devigMultiplicative, devigPower, exchangeMidOdds } from "./devig";
 import { Decimal } from "./decimal";
 import { edgePoints, formatNgn, formatOdds, formatPct, formatPoints, formatSignedNgn, formatWholeNairaInput, wholeNairaDigits } from "./format";
 import { kellyFraction, suggestedStake } from "./kelly";
@@ -68,6 +68,14 @@ describe("de-vig", () => {
     const [left, right] = devigMultiplicative(["1.80", "1.80"]);
     expect(left.toFixed(4)).toBe("0.5000");
     expect(right.toFixed(4)).toBe("0.5000");
+  });
+
+  it("power de-vig also sums to one and agrees on a symmetric book", () => {
+    const fair = devigPower(["1.80", "1.80"]);
+    expect(fair[0].toFixed(4)).toBe("0.5000");
+    const three = devigPower(["2.50", "3.40", "2.90"]);
+    const sum = three.reduce((total, p) => total.plus(p), new Decimal(0));
+    expect(sum.toFixed(6)).toBe("1.000000");
   });
 
   it("removes a three-way margin in proportion", () => {

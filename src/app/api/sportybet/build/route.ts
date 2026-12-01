@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 import { requireApiSession } from "@/lib/api-auth";
 import { loadBoard } from "@/lib/data/load";
-import { LEAGUES } from "@/lib/data/leagues";
+import { LEAGUES, type LeagueTier } from "@/lib/data/leagues";
 import { lagosDate } from "@/lib/data/time";
 import { deriveDoubleChance } from "@/lib/math/devig";
 import { fetchEventMarkets, fetchListed, SportyHttpError, type ListedEvent } from "@/lib/sportybet/catalog";
+import { reviewCandidate, sideOf } from "@/lib/sportybet/gates";
+import { leagueTrust } from "@/lib/sportybet/league-trust";
 import { sameTeam } from "@/lib/sportybet/names";
-import { isMarketKey, legsFromEvent, type LineChoice, type MarketKey, type Offer } from "@/lib/sportybet/markets";
-import { MAX_LEGS_CAP, optimizeSlip } from "@/lib/sportybet/optimize";
+import { filterOffers, findBuildOutcome, legsFromEvent, marketByKey, tabForOutcome, type BuildOutcome, type LineChoice, type MarketKey, type Offer } from "@/lib/sportybet/markets";
+import { DEFAULT_MAX_LEGS, MAX_LEGS_CAP, optimizeSlip } from "@/lib/sportybet/optimize";
+import { recordBuildSlip } from "@/lib/sportybet/results";
 import { slipText } from "@/lib/sportybet/share";
 import { sportyTournamentId } from "@/lib/sportybet/tournaments";
 
@@ -23,13 +26,18 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     markets?: string[];
     lines?: Partial<Record<MarketKey, LineChoice>>;
+    picks?: Array<{ marketKey?: string; outcomeId?: string; line?: string | null }>;
     targetOdds?: string;
     maxLegs?: number | null;
     fromDate?: string;
     toDate?: string;
+    minSharp?: number | null;
+    onePerMatch?: boolean;
   } | null;
-  const markets = (body?.markets ?? []).filter(isMarketKey);
-  if (markets.length === 0) return NextResponse.json({ ok: false, error: "Pick at least one market." }, { status: 400 });
+  const picks = parsePicks(body?.picks);
+  if (picks.length === 0) return NextResponse.json({ ok: false, error: "Pick at least one outcome." }, { status: 400 });
+  const markets = [...new Set(picks.map((pick) => pick.marketKey))];
+  const lines = linesFor(picks);
   const targetOdds = body?.targetOdds ?? "";
   if (!/^\d+(\.\d+)?$/.test(targetOdds) || Number(targetOdds) <= 1) {
     return NextResponse.json({ ok: false, error: "Set a target above 1." }, { status: 400 });
@@ -83,7 +91,7 @@ export async function POST(request: Request) {
   }
 
   const sharp = await sharpIndex();
-  const prepared: Array<{ event: (typeof listed)[number]; offers: Offer[] }> = [];
+  const prepared: Array<{ event: (typeof listed)[number]; offers: PricedOffer[] }> = [];
   let cursor = 0;
   async function worker() {
     while (cursor < listed.length) {
@@ -92,7 +100,7 @@ export async function POST(request: Request) {
       const event = listed[index];
       try {
         const marketsOnEvent = await fetchEventMarkets(event.eventId);
-        const offers = applySharp(legsFromEvent(marketsOnEvent, markets, body?.lines ?? {}), event, sharp);
+        const offers = acceptedOffers(filterOffers(legsFromEvent(marketsOnEvent, markets, lines), picks), event, sharp, markets);
         if (offers.length) prepared.push({ event, offers });
       } catch (error) {
         if (error instanceof SportyHttpError && (error.status === 403 || error.status === 401)) blocked = true;
@@ -106,12 +114,16 @@ export async function POST(request: Request) {
       matchId: event.eventId,
       outcomes: offers.map((offer) => ({
         side: offerKey(offer),
+        marketKey: offer.marketKey,
         sharpP: offer.impliedP,
         odds: offer.odds,
         leagueRank: event.leagueRank,
+        leagueId: event.leagueId,
+        kickoffMs: event.kickoffMs,
+        fair: offer.fair,
       })),
     })),
-    { targetOdds, maxLegs: body?.maxLegs ?? null },
+    { targetOdds, maxLegs: body?.maxLegs ?? DEFAULT_MAX_LEGS, minSharp: body?.minSharp ?? 0, onePerMatch: body?.onePerMatch !== false },
   );
   const byEvent = new Map(prepared.map((item) => [item.event.eventId, item]));
   const legs = optimized.legs.flatMap((leg) => {
@@ -129,13 +141,39 @@ export async function POST(request: Request) {
         marketId: offer.marketId,
         outcomeId: offer.outcomeId,
         specifier: offer.specifier,
-        pick: offer.pick,
+        pick: labelFor(offer) ?? offer.pick,
         odds: leg.odds,
         sharpP: leg.sharpP,
-        implied: offer.impliedP === leg.sharpP ? "implied" : "sharp 1X2",
+        fair: offer.fair,
+        modeled: offer.fair,
+        group: tabForOffer(offer),
+        implied: offer.fair ? "sharp 1X2" : "implied",
       },
     ];
   });
+  const fairSlip = legs.length > 0 && legs.every((leg) => leg.fair);
+  if (legs.length > 0) {
+    await recordBuildSlip({
+      targetOdds,
+      combinedOdds: optimized.combinedOdds,
+      fairHit: fairSlip ? optimized.hitChance : null,
+      expectedReturn: fairSlip ? optimized.ev : null,
+      legs: legs.map((leg) => ({
+        eventId: leg.eventId,
+        leagueId: byEvent.get(leg.eventId)?.event.leagueId ?? "",
+        home: leg.home,
+        away: leg.away,
+        kickoff: leg.kickoff,
+        marketKey: leg.marketKey,
+        outcomeId: leg.outcomeId,
+        specifier: leg.specifier,
+        pick: leg.pick,
+        odds: leg.odds,
+        fairP: leg.fair ? leg.sharpP : null,
+        side: sideOf(leg.marketKey, leg.outcomeId),
+      })),
+    }).catch(() => undefined);
+  }
   return NextResponse.json({
     ok: legs.length > 0,
     blocked,
@@ -143,12 +181,58 @@ export async function POST(request: Request) {
     targetMet: optimized.targetMet,
     withinBand: optimized.withinBand,
     combinedOdds: optimized.combinedOdds,
-    hitChance: optimized.hitChance,
+    hitChance: fairSlip ? optimized.hitChance : null,
     breakEven: optimized.breakEven,
-    ev: optimized.ev,
+    ev: fairSlip ? optimized.ev : null,
+    modeled: fairSlip,
     legs,
     slip: slipText(legs, optimized.combinedOdds),
   });
+}
+
+function parsePicks(value: Array<{ marketKey?: string; outcomeId?: string; line?: string | null }> | undefined): BuildOutcome[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const picks: BuildOutcome[] = [];
+  for (const item of value) {
+    const line = item?.line === undefined || item.line === null || item.line === "" ? null : String(item.line);
+    const found = findBuildOutcome(String(item?.marketKey ?? ""), String(item?.outcomeId ?? ""), line);
+    if (!found || seen.has(found.id)) continue;
+    seen.add(found.id);
+    picks.push(found);
+  }
+  return picks;
+}
+
+function linesFor(picks: BuildOutcome[]): Partial<Record<MarketKey, LineChoice>> {
+  const lines: Partial<Record<MarketKey, string[]>> = {};
+  for (const pick of picks) {
+    if (!pick.line) continue;
+    const list = lines[pick.marketKey] ?? [];
+    if (!list.includes(pick.line)) list.push(pick.line);
+    lines[pick.marketKey] = list;
+  }
+  return lines;
+}
+
+function matchingPick(offer: Offer): BuildOutcome | undefined {
+  return findBuildOutcome(offer.marketKey, offer.outcomeId, specifierLine(offer.specifier));
+}
+
+function labelFor(offer: Offer): string | undefined {
+  return matchingPick(offer)?.label;
+}
+
+function tabForOffer(offer: Offer): string {
+  const pick = matchingPick(offer);
+  const tab = pick ? tabForOutcome(pick) : undefined;
+  return tab?.label ?? marketByKey(offer.marketKey)?.group ?? "Half";
+}
+
+function specifierLine(specifier: string | null): string | null {
+  if (!specifier) return null;
+  const eq = specifier.indexOf("=");
+  return eq === -1 ? specifier : specifier.slice(eq + 1);
 }
 
 function isLagosDay(value: string): boolean {
@@ -159,29 +243,41 @@ function offerKey(offer: Offer): string {
   return `${offer.marketId}:${offer.specifier ?? ""}:${offer.outcomeId}`;
 }
 
-type Sharp1x2 = { homeName: string; awayName: string; kickoff: number; home: string; draw: string; away: string };
+type Sharp1x2 = { homeName: string; awayName: string; kickoff: number; home: string; draw: string; away: string; over25: string | null };
 
 async function sharpIndex(): Promise<Sharp1x2[]> {
   const index: Sharp1x2[] = [];
   try {
     const board = await loadBoard();
-    const grouped = new Map<string, { home: string; away: string; kickoff: number; homeP?: string; drawP?: string; awayP?: string }>();
+    const grouped = new Map<string, { home: string; away: string; kickoff: number; homeP?: string; drawP?: string; awayP?: string; over25?: string }>();
     for (const leg of board.legs) {
-      if (leg.market !== "h2h" || !leg.sharpP) continue;
+      if (!leg.sharpP) continue;
       const row = grouped.get(leg.fixtureId) ?? {
         home: leg.home,
         away: leg.away,
         kickoff: new Date(leg.kickoff).getTime(),
       };
-      const pick = leg.pick.toLowerCase();
-      if (pick === "draw") row.drawP = leg.sharpP;
-      else if (sameTeam(leg.pick, leg.home)) row.homeP = leg.sharpP;
-      else if (sameTeam(leg.pick, leg.away)) row.awayP = leg.sharpP;
+      if (leg.market === "h2h") {
+        const pick = leg.pick.toLowerCase();
+        if (pick === "draw") row.drawP = leg.sharpP;
+        else if (sameTeam(leg.pick, leg.home)) row.homeP = leg.sharpP;
+        else if (sameTeam(leg.pick, leg.away)) row.awayP = leg.sharpP;
+      } else if (leg.market === "totals" && leg.line === "2.50" && leg.pick.toLowerCase().startsWith("over")) {
+        row.over25 = leg.sharpP;
+      }
       grouped.set(leg.fixtureId, row);
     }
     for (const row of grouped.values()) {
       if (!row.homeP || !row.drawP || !row.awayP) continue;
-      index.push({ homeName: row.home, awayName: row.away, kickoff: row.kickoff, home: row.homeP, draw: row.drawP, away: row.awayP });
+      index.push({
+        homeName: row.home,
+        awayName: row.away,
+        kickoff: row.kickoff,
+        home: row.homeP,
+        draw: row.drawP,
+        away: row.awayP,
+        over25: row.over25 ?? null,
+      });
     }
   } catch {
     return index;
@@ -189,19 +285,64 @@ async function sharpIndex(): Promise<Sharp1x2[]> {
   return index;
 }
 
-function applySharp(offers: Offer[], event: ListedEvent, sharp: Sharp1x2[]): Offer[] {
+type PricedOffer = Offer & {
+  fair: boolean;
+  homeP: string | null;
+  drawP: string | null;
+  awayP: string | null;
+};
+
+function acceptedOffers(offers: Offer[], event: ListedEvent & { leagueId: string }, sharp: Sharp1x2[], selected: MarketKey[]): PricedOffer[] {
   const found = sharp.find(
     (row) => sameTeam(row.homeName, event.home) && sameTeam(row.awayName, event.away) && Math.abs(row.kickoff - event.kickoffMs) <= 15 * 60 * 1000,
   );
-  if (!found) return offers;
-  const derived = deriveDoubleChance(found.home, found.draw, found.away);
-  return offers.map((offer) => {
-    if (offer.marketKey === "1x2" && offer.outcomeId === "1") return { ...offer, impliedP: found.home };
-    if (offer.marketKey === "1x2" && offer.outcomeId === "2") return { ...offer, impliedP: found.draw };
-    if (offer.marketKey === "1x2" && offer.outcomeId === "3") return { ...offer, impliedP: found.away };
-    if (offer.marketKey === "dc" && offer.outcomeId === "9") return { ...offer, impliedP: derived.homeOrDraw.toFixed(6) };
-    if (offer.marketKey === "dc" && offer.outcomeId === "10") return { ...offer, impliedP: derived.homeOrAway.toFixed(6) };
-    if (offer.marketKey === "dc" && offer.outcomeId === "11") return { ...offer, impliedP: derived.awayOrDraw.toFixed(6) };
-    return offer;
-  });
+  const derived = found ? deriveDoubleChance(found.home, found.draw, found.away) : null;
+  const tier = (LEAGUES.find((league) => league.id === event.leagueId)?.tier ?? "other") as LeagueTier | "other";
+  const priced: PricedOffer[] = [];
+  for (const offer of offers) {
+    const fairText = scaleTrust(fairPrice(offer, found, derived), event.leagueId);
+    const review = reviewCandidate({
+      leagueId: event.leagueId,
+      tier,
+      marketKey: offer.marketKey,
+      side: sideOf(offer.marketKey, offer.outcomeId),
+      odds: Number(offer.odds),
+      fairP: fairText === null ? null : Number(fairText),
+      homeP: found ? Number(found.home) : null,
+      drawP: found ? Number(found.draw) : null,
+      awayP: found ? Number(found.away) : null,
+      over25: found?.over25 ? Number(found.over25) : null,
+      explicit: selected.includes(offer.marketKey),
+    });
+    if (!review.ok) continue;
+    priced.push({
+      ...offer,
+      impliedP: fairText ?? offer.impliedP,
+      fair: fairText !== null,
+      homeP: found?.home ?? null,
+      drawP: found?.draw ?? null,
+      awayP: found?.away ?? null,
+    });
+  }
+  return priced;
+}
+
+function scaleTrust(fair: string | null, leagueId: string): string | null {
+  if (fair === null) return null;
+  return (Number(fair) * leagueTrust(leagueId)).toFixed(6);
+}
+
+function fairPrice(
+  offer: Offer,
+  found: Sharp1x2 | undefined,
+  derived: ReturnType<typeof deriveDoubleChance> | null,
+): string | null {
+  if (!found || !derived) return null;
+  if (offer.marketKey === "1x2" && offer.outcomeId === "1") return found.home;
+  if (offer.marketKey === "1x2" && offer.outcomeId === "2") return found.draw;
+  if (offer.marketKey === "1x2" && offer.outcomeId === "3") return found.away;
+  if (offer.marketKey === "dc" && offer.outcomeId === "9") return derived.homeOrDraw.toFixed(6);
+  if (offer.marketKey === "dc" && offer.outcomeId === "10") return derived.homeOrAway.toFixed(6);
+  if (offer.marketKey === "dc" && offer.outcomeId === "11") return derived.awayOrDraw.toFixed(6);
+  return null;
 }

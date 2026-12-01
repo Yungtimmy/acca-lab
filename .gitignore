@@ -7,5 +7,6 @@ coverage
 .env
 .env.local
 .env.*.local
+scripts/backtest/data
 *.tsbuildinfo
 .DS_Store

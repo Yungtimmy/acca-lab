@@ -93,6 +93,44 @@ export const slipLegs = pgTable(
   (table) => [index("slip_legs_slip_idx").on(table.slipId)],
 );
 
+export const buildSlips = pgTable("build_slips", {
+  id: text("id").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  targetOdds: numeric("target_odds", { precision: 12, scale: 4 }),
+  combinedOdds: numeric("combined_odds", { precision: 14, scale: 6 }),
+  fairHit: numeric("fair_hit", { precision: 10, scale: 6 }),
+  expectedReturn: numeric("expected_return", { precision: 12, scale: 6 }),
+  shareCode: text("share_code"),
+  status: text("status").notNull().default("open"),
+});
+
+export const buildLegs = pgTable(
+  "build_legs",
+  {
+    id: text("id").primaryKey(),
+    slipId: text("slip_id")
+      .notNull()
+      .references(() => buildSlips.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    eventId: text("event_id").notNull(),
+    leagueId: text("league_id").notNull(),
+    home: text("home").notNull(),
+    away: text("away").notNull(),
+    kickoff: timestamp("kickoff", { withTimezone: true }).notNull(),
+    marketKey: text("market_key").notNull(),
+    outcomeId: text("outcome_id").notNull(),
+    specifier: text("specifier"),
+    pick: text("pick").notNull(),
+    odds: numeric("odds", { precision: 12, scale: 6 }).notNull(),
+    fairP: numeric("fair_p", { precision: 10, scale: 6 }),
+    side: text("side").notNull(),
+    result: text("result").notNull().default("pending"),
+    homeScore: integer("home_score"),
+    awayScore: integer("away_score"),
+  },
+  (table) => [index("build_legs_slip_idx").on(table.slipId), index("build_legs_result_idx").on(table.result)],
+);
+
 export const settings = pgTable("settings", {
   id: text("id").primaryKey().default("default"),
   bankrollNgn: numeric("bankroll_ngn", { precision: 14, scale: 2 }).notNull().default("50000"),
