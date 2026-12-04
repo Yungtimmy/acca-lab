@@ -6,9 +6,10 @@ The screen is the v3 Betting Algo design: a dark matchday theme, IBM Plex Sans, 
 
 ## What v1 does
 
-- Password gate. One shared `APP_PASSWORD`, stored as an httpOnly cookie signed with `APP_SESSION_SECRET`. Next.js 16 calls this layer `src/proxy.ts` (the renamed middleware). It sits in front of every route except `/login` and the cron ingest. Each API route checks the session again.
+- Password gate. One shared `APP_PASSWORD`, stored in an httpOnly cookie signed with `APP_SESSION_SECRET`. Next.js 16 calls this layer `src/proxy.ts` (the renamed middleware). It sits in front of every route except `/login` and the cron ingest. Each API route checks the session again.
 - Build is the main screen: pick a kickoff-date window, pick SportyBet markets, set a target, and open a share code. The dates are filtered in Lagos time before the 12-fixture cap, so the default (today only) cannot drift into next week. Board, Log, the slip page, and the converter are gone.
-- Maths in `src/lib/math`, on `decimal.js`. Odds and naira are not computed with binary floats. De-vig is multiplicative (proportional). Same-match legs are flagged and are not multiplied into a hit rate or EV. A negative-EV slip stays on screen, with the stake suggestion at ₦0.
+- Arb compares SportyBet's 1X2 and double chance with Pinnacle's 1X2 from The Odds API. It prices a full cover at the better of the two prices, splits the bankroll you type, and gives you each pick with a SportyBet code. It never places a bet, and it says so when a price pair has no gap.
+- Maths in `src/lib/math`, on `decimal.js`. Odds and naira are not computed with binary floats. De-vig is multiplicative (proportional). Same-match legs are flagged and are not multiplied into a hit rate or EV. A negative-EV slip stays on screen, with the stake suggestion at \u20a60.
 - Each ingest checks the free Odds API events list and requests odds for leagues with a game inside the 7-day board. Lower leagues are pulled before the top four. Champions League, Europa League, and Conference League use the same match-day rule. Ligue 1 stays off. Three markets cost 3 credits per league; the pull stops near 450 credits so a few manual refreshes remain. The board shows the next 7 days. Extra markets are requested only when you open a fixture, and only if at least 4 credits remain.
 - A manual Refresh that does nothing when the last successful pull is under 18 hours old. A 429 waits once, then the rest of that pull is skipped.
 - If either API key is missing, the app shows the labelled example board and an amber **Example data** badge. No key is sent to the browser.
@@ -37,7 +38,7 @@ Fill in at least:
 | `API_FOOTBALL_KEY` | API-Football free key (`x-apisports-key`) |
 | `CRON_SECRET` | Bearer token Vercel Cron sends to `/api/cron/ingest` |
 | `BANKROLL_NGN` | Optional starting bankroll when settings are empty |
-| `API_FOOTBALL_SEASON` | Optional. Default follows the July–June season (November 2026 → `2026`) |
+| `API_FOOTBALL_SEASON` | Optional. Default follows the July\u2013June season (November 2026 \u2192 `2026`) |
 
 Without the two API keys the app still runs, on example data. Without `DATABASE_URL` the board still renders from the bundled example fixtures.
 
@@ -60,7 +61,7 @@ npm run typecheck
 npm run build
 ```
 
-The unit tests follow `build.py` from the design pack. Ten legs at 1.15 combine to 4.05, a ₦5,000 stake pays ₦20,228, and the break-even hit rate is 24.7%.
+The unit tests follow `build.py` from the design pack. Ten legs at 1.15 combine to 4.05, a \u20a65,000 stake pays \u20a620,228, and the break-even hit rate is 24.7%.
 
 ## Deploy
 
