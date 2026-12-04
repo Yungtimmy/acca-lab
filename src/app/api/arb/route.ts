@@ -55,7 +55,7 @@ export async function POST(request: Request) {
   } | null;
   const bankroll = String(body?.bankroll ?? "").replace(/,/g, "").trim();
   if (!/^\d+(\.\d+)?$/.test(bankroll) || Number(bankroll) < 100) {
-    return NextResponse.json({ ok: false, error: "Enter a bankroll of at least \u20a6100." }, { status: 400 });
+    return NextResponse.json({ ok: false, error: "Enter a bankroll of at least ₦100." }, { status: 400 });
   }
   const fromDate = body?.fromDate ?? "";
   const toDate = body?.toDate ?? "";
