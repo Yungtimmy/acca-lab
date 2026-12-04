@@ -175,7 +175,7 @@ export function ArbView() {
         <div className="field">
           <label htmlFor="arb-bankroll">Total to stake</label>
           <div className="input">
-            <em>\u20a6</em>
+            <em>₦</em>
             <input
               id="arb-bankroll"
               inputMode="numeric"
@@ -194,7 +194,7 @@ export function ArbView() {
           </button>
         </div>
         <button type="button" className="btn" disabled={pending} onClick={find}>
-          {pending ? "Scanning\u2026" : "Find arbs"}
+          {pending ? "Scanning…" : "Find arbs"}
         </button>
       </section>
 
@@ -224,13 +224,13 @@ export function ArbView() {
                         {opportunity.home} v {opportunity.away}
                       </b>
                       <p className="note">
-                        {opportunity.league} \u00b7 {lagosDayLabel(opportunity.kickoff)} {lagosTime(opportunity.kickoff)} \u00b7{" "}
+                        {opportunity.league} · {lagosDayLabel(opportunity.kickoff)} {lagosTime(opportunity.kickoff)} ·{" "}
                         {opportunity.structure}
                       </p>
                     </div>
                     <div className={opportunity.arb ? "arb-gap on" : "arb-gap"}>
                       <b>
-                        {margin > 0 ? "+" : "\u2212"}
+                        {margin > 0 ? "+" : "−"}
                         {Math.abs(margin).toFixed(1)}%
                       </b>
                       <span>{opportunity.arb ? "gap" : "no gap"}</span>
@@ -253,7 +253,7 @@ export function ArbView() {
                   </div>
                   <div className="arb-foot">
                     <span className="note">
-                      Book {Number(Number(opportunity.bookPct) * 100).toFixed(2)}% \u00b7 {formatNgn(bankrollValue(bankroll))} staked
+                      Book {Number(Number(opportunity.bookPct) * 100).toFixed(2)}% · {formatNgn(bankrollValue(bankroll))} staked
                     </span>
                     <button type="button" className="btn sm" onClick={() => copy(slipText(opportunity))}>
                       Copy picks
@@ -270,7 +270,7 @@ export function ArbView() {
                                 {leg.pick} code <b>{ticket.code}</b>
                                 {ticket.link ? (
                                   <>
-                                    {" \u00b7 "}
+                                    {" · "}
                                     <a href={ticket.link} target="_blank" rel="noreferrer">
                                       Open in SportyBet
                                     </a>
@@ -319,7 +319,7 @@ function summary(scan: Scan, gaps: number): string {
   const bits = [`${scan.matched ?? 0} of ${scan.listed ?? 0} matched Pinnacle`];
   bits.push(gaps === 1 ? "1 gap" : `${gaps} gaps`);
   if (scan.credits?.remaining != null) bits.push(`${scan.credits.remaining} calls left`);
-  return bits.join(" \u00b7 ");
+  return bits.join(" · ");
 }
 
 function ticketKey(opportunity: Opportunity, leg: ArbLeg): string {
@@ -332,9 +332,9 @@ function bankrollValue(value: string): string {
 }
 
 function slipText(opportunity: Opportunity): string {
-  const lines = [`${opportunity.home} v ${opportunity.away} \u2014 ${lagosDayLabel(opportunity.kickoff)} ${lagosTime(opportunity.kickoff)}`];
+  const lines = [`${opportunity.home} v ${opportunity.away} — ${lagosDayLabel(opportunity.kickoff)} ${lagosTime(opportunity.kickoff)}`];
   for (const leg of opportunity.legs) {
-    lines.push(`${leg.pick}: ${leg.book} @ ${formatOdds(leg.odds)} \u2014 ${formatNgn(leg.stake)} (pays ${formatNgn(leg.returns)})`);
+    lines.push(`${leg.pick}: ${leg.book} @ ${formatOdds(leg.odds)} — ${formatNgn(leg.stake)} (pays ${formatNgn(leg.returns)})`);
   }
   lines.push(`Book ${Number(Number(opportunity.bookPct) * 100).toFixed(2)}%, margin ${Number(opportunity.margin) > 0 ? "+" : ""}${(Number(opportunity.margin) * 100).toFixed(1)}%`);
   return lines.join("\n");
