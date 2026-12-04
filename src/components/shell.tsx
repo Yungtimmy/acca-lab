@@ -8,6 +8,7 @@ import { Icon, type IconName } from "./icon";
 const TABS: Array<{ href: string; label: string; icon: IconName }> = [
   { href: "/", label: "Home", icon: "home" },
   { href: "/build", label: "Build", icon: "build" },
+  { href: "/arb", label: "Arb", icon: "arb" },
 ];
 
 export function Shell({ children }: { children: ReactNode }) {
