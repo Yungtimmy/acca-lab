@@ -16,7 +16,7 @@ export type ArbStake = ArbPrice & {
 export type ArbQuote = {
   /** Sum of 1/odds. Below 1 every outcome can be covered for a profit. */
   bookPct: Decimal;
-  /** (1 / bookPct) - 1, as a share of the total staked. */
+  /** (1 / bookPct) − 1, as a share of the total staked. */
   margin: Decimal;
   arb: boolean;
   legs: ArbStake[];

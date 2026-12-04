@@ -1,6 +1,7 @@
 import type { OddsEvent } from "@/lib/data/odds-api";
 import type { Sheet } from "./covers";
 
+/** Pinnacle is the one sharp book a Nigerian account can actually place a bet on. */
 export const ARB_BOOK = "Pinnacle";
 export const ARB_BOOK_KEY = "pinnacle";
 
