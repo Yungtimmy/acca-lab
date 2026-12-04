@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestPriceCover doubleChanceCovers } from "./covers";
+import { bestPriceCover, doubleChanceCovers } from "./covers";
 
 describe("bestPriceCover", () => {
   it("takes the better price on each side", () => {
