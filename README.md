@@ -6,7 +6,7 @@ The screen is the v3 Betting Algo design: a dark matchday theme, IBM Plex Sans, 
 
 ## What v1 does
 
-- Password gate. One shared `APP_PASSWORD`, stored in an httpOnly cookie signed with `APP_SESSION_SECRET`. Next.js 16 calls this layer `src/proxy.ts` (the renamed middleware). It sits in front of every route except `/login` and the cron ingest. Each API route checks the session again.
+- Password gate. One shared `APP_PASSWORD`, stored as an httpOnly cookie signed with `APP_SESSION_SECRET`. Next.js 16 calls this layer `src/proxy.ts` (the renamed middleware). It sits in front of every route except `/login` and the cron ingest. Each API route checks the session again.
 - Build is the main screen: pick a kickoff-date window, pick SportyBet markets, set a target, and open a share code. The dates are filtered in Lagos time before the 12-fixture cap, so the default (today only) cannot drift into next week. Board, Log, the slip page, and the converter are gone.
 - Arb compares SportyBet's 1X2 and double chance with Pinnacle's 1X2 from The Odds API. It prices a full cover at the better of the two prices, splits the bankroll you type, and gives you each pick with a SportyBet code. It never places a bet, and it says so when a price pair has no gap.
 - Maths in `src/lib/math`, on `decimal.js`. Odds and naira are not computed with binary floats. De-vig is multiplicative (proportional). Same-match legs are flagged and are not multiplied into a hit rate or EV. A negative-EV slip stays on screen, with the stake suggestion at ₦0.
