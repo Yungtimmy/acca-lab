@@ -1,7 +1,9 @@
 /**
  * SportyBet Nigeria market ids read from
  * GET /api/ng/factsCenter/event?eventId=sr:match:72340120
- * on 29 Nov 2026 (Sheffield United v West Ham). Do not invent ids.
+ * on 29 Nov 2026 (Sheffield United v West Ham). The 3+ goals streak market
+ * (60020) was read from Chelsea v Liverpool (sr:match:72221462) on 5 Dec 2026.
+ * Do not invent ids.
  * The same ids are what POST /orders/share accepts.
  */
 
@@ -16,6 +18,7 @@ export type MarketKey =
   | "team_home"
   | "team_away"
   | "exact"
+  | "streak3"
   | "euro_hcp"
   | "asian_hcp"
   | "corners_ou"
@@ -78,6 +81,9 @@ export const MARKETS: MarketDef[] = [
   { key: "exact", group: "goals", label: "Exact goals", marketId: "21", specifierKind: "variant", modeled: false, outcomes: [
     { id: "68", label: "0" }, { id: "69", label: "1" }, { id: "70", label: "2" }, { id: "71", label: "3" },
     { id: "72", label: "4" }, { id: "73", label: "5" }, { id: "74", label: "6+" },
+  ]},
+  { key: "streak3", group: "goals", label: "Goals in a row", marketId: "60020", specifierKind: "none", modeled: false, outcomes: [
+    { id: "74", label: "Yes" }, { id: "76", label: "No" },
   ]},
   { key: "euro_hcp", group: "handicap", label: "European handicap", marketId: "14", specifierKind: "hcp", modeled: false, outcomes: [
     { id: "1711", label: "Home" }, { id: "1712", label: "Draw" }, { id: "1713", label: "Away" },
@@ -218,13 +224,7 @@ export const BUILD_TABS: BuildTab[] = [
     row("btts-76", "NG, not both score", "btts", "76", null, false),
     row("th-12-0.5", "Home over 0.5", "team_home", "12", "0.5", true),
     row("ta-12-0.5", "Away over 0.5", "team_away", "12", "0.5", false),
-  ]},
-  { id: "handicap", label: "Handicap", modeled: false, outcomes: [
-    row("ah-1714--0.5", "Asian −0.5", "asian_hcp", "1714", "-0.5", true),
-    row("ah-1714--1", "Asian −1", "asian_hcp", "1714", "-1", true),
-    row("ah-1715--1", "Asian +1", "asian_hcp", "1715", "-1", false),
-    row("eh-1711-0:1", "European −1", "euro_hcp", "1711", "0:1", false),
-    row("eh-1711-1:0", "European +1", "euro_hcp", "1711", "1:0", false),
+    row("streak3-76", "No team scores 3+ in a row", "streak3", "76", null, false),
   ]},
   { id: "corners", label: "Corners", modeled: false, outcomes: [
     row("co-12-8.5", "Over 8.5", "corners_ou", "12", "8.5", true),
