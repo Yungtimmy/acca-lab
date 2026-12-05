@@ -81,3 +81,25 @@ function extendsWithSuffix(longer: string, shorter: string): boolean {
   if (!longer.startsWith(`${shorter} `)) return false;
   return isSuffixTail(longer.slice(shorter.length + 1).split(" "));
 }
+
+/**
+ * Fighters are listed "Last, First" on SportyBet and "First Last" on Pinnacle,
+ * so compare the name tokens as a set instead of in order.
+ */
+export function sameFighter(a: string, b: string): boolean {
+  const left = fighterName(a);
+  const right = fighterName(b);
+  if (left.tokens.length === 0 || right.tokens.length === 0) return false;
+  // "O'Toole" folds to one token and "O Toole" to two, so compare without spaces too.
+  if (left.key === right.key) return true;
+  const [shorter, longer] = left.tokens.length <= right.tokens.length ? [left.tokens, right.tokens] : [right.tokens, left.tokens];
+  if (shorter.length < 2) return false;
+  return shorter.every((token) => longer.includes(token));
+}
+
+function fighterName(name: string): { tokens: string[]; key: string } {
+  const parts = name.split(",").map((part) => part.trim()).filter(Boolean);
+  const ordered = parts.length === 2 ? `${parts[1]} ${parts[0]}` : name;
+  const tokens = foldTeam(ordered).split(" ").filter(Boolean);
+  return { tokens: [...tokens].sort(), key: tokens.join("") };
+}

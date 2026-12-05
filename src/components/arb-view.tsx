@@ -51,7 +51,7 @@ export function ArbView() {
   const lastDay = shiftDate(today, 7);
   const [fromDate, setFromDate] = useState(today);
   const [toDate, setToDate] = useState(today);
-  const [sport, setSport] = useState<"basketball" | "football">("basketball");
+  const [sport, setSport] = useState<"basketball" | "football" | "combat">("basketball");
   const [bankroll, setBankroll] = useState("10,000");
   const [onlyGaps, setOnlyGaps] = useState(true);
   const [pending, setPending] = useState(false);
@@ -81,7 +81,7 @@ export function ArbView() {
     setScan(null);
     setTickets({});
     try {
-      const response = await fetch(sport === "basketball" ? "/api/arb/basketball" : "/api/arb", {
+      const response = await fetch(scanUrl(sport), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ sport, bankroll, fromDate, toDate }),
@@ -146,7 +146,7 @@ export function ArbView() {
       <section>
         <h2>Scan</h2>
         <div className="chips" aria-label="Sport">
-          {(["basketball", "football"] as const).map((id) => (
+          {(["basketball", "football", "combat"] as const).map((id) => (
             <button
               key={id}
               type="button"
@@ -156,7 +156,7 @@ export function ArbView() {
                 setScan(null);
               }}
             >
-              {id === "basketball" ? "Basketball" : "Football"}
+              {id === "basketball" ? "Basketball" : id === "football" ? "Football" : "Boxing & MMA"}
             </button>
           ))}
         </div>
@@ -325,7 +325,7 @@ export function ArbView() {
       {scan?.oddsError ? <p className="note">{scan.oddsError}</p> : null}
       {note ? <p className="note">{note}</p> : null}
       <p className="note">
-        Football and basketball only. Wrestling is not priced by either feed, so it can’t be listed here.
+        Football, basketball, boxing and MMA. Wrestling is not priced by either feed, so it can’t be listed here.
       </p>
       <p className="note">
         Pinnacle prices can be a minute or two behind. Check the price on the book before you stake, and expect the gap to
@@ -334,6 +334,12 @@ export function ArbView() {
       <p className="note">For one person. Not betting advice, and no result is guaranteed. 18+</p>
     </div>
   );
+}
+
+function scanUrl(sport: "basketball" | "football" | "combat"): string {
+  if (sport === "basketball") return "/api/arb/basketball";
+  if (sport === "combat") return "/api/arb/combat";
+  return "/api/arb";
 }
 
 function summary(scan: Scan, gaps: number): string {
