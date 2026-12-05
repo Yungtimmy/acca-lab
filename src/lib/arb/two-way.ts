@@ -1,4 +1,4 @@
-import { bestPairCover, type Cover, type PriceAt } from "./covers";
+import { bestPairCover, totalCovers, type Cover, type PriceAt } from "./covers";
 import type { PinnacleMatch } from "./pinnacle";
 
 type RawOutcome = { id?: string | number; odds?: string; isActive?: number };
@@ -60,16 +60,7 @@ export function twoWayCovers(
     ]);
     if (cover) covers.push(cover);
   }
-  const unit = opts.totalUnit ? ` ${opts.totalUnit}` : "";
-  for (const line of sporty.totals) {
-    const pin = pinnacle.totals.find((item) => item.point === line.point);
-    if (!pin || !line.over || !line.under) continue;
-    const cover = bestPairCover(`total-${line.point}`, `Over and under ${line.point}${unit}, best price across both books`, [
-      { pick: `Over ${line.point}${unit}`, prices: [{ book: "SportyBet", price: line.over }, { book: "Pinnacle", price: { odds: pin.over } }] },
-      { pick: `Under ${line.point}${unit}`, prices: [{ book: "SportyBet", price: line.under }, { book: "Pinnacle", price: { odds: pin.under } }] },
-    ]);
-    if (cover) covers.push(cover);
-  }
+  covers.push(...totalCovers(sporty.totals, pinnacle.totals, opts.totalUnit));
   return covers;
 }
 

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { lagosDate, lagosDayLabel, lagosTime, shiftDate } from "@/lib/data/time";
+import { nearestGap } from "@/lib/math/arb";
 import { formatNgn, formatOdds, formatWholeNairaInput } from "@/lib/math/format";
 import { BOOK_FAILURE } from "@/lib/sportybet/share";
 
@@ -233,6 +234,9 @@ export function ArbView() {
           <div className="stack arbs">
             {shown.map((opportunity) => {
               const margin = Number(opportunity.margin);
+              const gap = opportunity.arb
+                ? null
+                : nearestGap(opportunity.legs.map((leg) => ({ book: leg.book, pick: leg.pick, odds: leg.odds })));
               const sportyLegs = opportunity.legs.filter((leg) => leg.book === "SportyBet" && leg.marketId);
               return (
                 <article className="card pad arb-card" key={opportunity.eventId}>
@@ -249,7 +253,7 @@ export function ArbView() {
                     <div className={opportunity.arb ? "arb-gap on" : "arb-gap"}>
                       <b>
                         {margin > 0 ? "+" : "−"}
-                        {Math.abs(margin).toFixed(1)}%
+                        {Math.abs(margin).toFixed(2)}%
                       </b>
                       <span>{opportunity.arb ? "gap" : "no gap"}</span>
                     </div>
@@ -272,6 +276,7 @@ export function ArbView() {
                   <div className="arb-foot">
                     <span className="note">
                       Book {Number(Number(opportunity.bookPct) * 100).toFixed(2)}% · {cashLine(opportunity, bankroll)}
+                      {gap ? ` · needs ${gap.pick} at ${formatOdds(gap.needed)} (now ${formatOdds(gap.odds)})` : ""}
                     </span>
                     <button type="button" className="btn sm" onClick={() => copy(slipText(opportunity))}>
                       Copy picks
@@ -326,8 +331,8 @@ export function ArbView() {
       {note ? <p className="note">{note}</p> : null}
       <p className="note">
         The percentage is the gap on the whole stake. Only a card marked “gap” comes back above what you put in; a card
-        marked “no gap” loses that share whatever the result. 1% on ₦10,000 is ₦100, so anything under 1% is usually gone
-        by the time both bets are on.
+        marked “no gap” loses that share whatever the result, and names the single price that has to move to turn it into a
+        gap. 1% on ₦10,000 is ₦100, so anything under 1% is usually gone by the time both bets are on.
       </p>
       <p className="note">
         Football, basketball, boxing and MMA. Wrestling is not priced by either feed, so it can’t be listed here.

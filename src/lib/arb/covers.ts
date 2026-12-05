@@ -91,6 +91,46 @@ export function doubleChanceCovers(dc: Partial<Record<DcKey, PriceAt>>, pinnacle
   return covers;
 }
 
+/**
+ * Every total line both books quote, covered at the best price on each side.
+ * Lines Pinnacle did not price are skipped: a cover has to be placeable on both books.
+ */
+export function totalCovers(
+  sporty: Array<{ point: string; over?: PriceAt; under?: PriceAt }>,
+  pinnacle: Array<{ point: string; over: string; under: string }>,
+  unit?: string,
+): Cover[] {
+  const covers: Cover[] = [];
+  const byPoint = new Map(pinnacle.map((line) => [Number(line.point), line]));
+  const suffix = unit ? ` ${unit}` : "";
+  for (const line of sporty) {
+    const pin = byPoint.get(Number(line.point));
+    if (!pin || !line.over || !line.under) continue;
+    const cover = bestPairCover(
+      `total-${line.point}`,
+      `Over and under ${line.point}${suffix}, best price across both books`,
+      [
+        {
+          pick: `Over ${line.point}${suffix}`,
+          prices: [
+            { book: "SportyBet", price: line.over },
+            { book: "Pinnacle", price: { odds: pin.over } },
+          ],
+        },
+        {
+          pick: `Under ${line.point}${suffix}`,
+          prices: [
+            { book: "SportyBet", price: line.under },
+            { book: "Pinnacle", price: { odds: pin.under } },
+          ],
+        },
+      ],
+    );
+    if (cover) covers.push(cover);
+  }
+  return covers;
+}
+
 export type PairSide = {
   pick: string;
   /** Every price for this side, at whichever book lists it. */

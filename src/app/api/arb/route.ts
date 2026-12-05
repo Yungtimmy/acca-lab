@@ -3,11 +3,11 @@ import { requireApiSession } from "@/lib/api-auth";
 import { LEAGUES } from "@/lib/data/leagues";
 import { readOddsCredits } from "@/lib/data/fresh";
 import { lagosDate } from "@/lib/data/time";
-import { bestPriceCover, doubleChanceCovers, type Cover, type DcKey, type PriceAt, type Sheet } from "@/lib/arb/covers";
-import { parsePinnacleMatches, pinnacleOddsUrl, sheetFromPinnacle, type PinnacleMatch } from "@/lib/arb/pinnacle";
+import type { Cover } from "@/lib/arb/covers";
+import { footballCovers, footballPrices } from "@/lib/arb/football";
+import { parsePinnacleMatches, pinnacleOddsUrl, type PinnacleMatch } from "@/lib/arb/pinnacle";
 import { quoteArb } from "@/lib/math/arb";
 import { fetchEventMarkets, fetchListed, SportyHttpError, type ListedEvent } from "@/lib/sportybet/catalog";
-import { legsFromEvent } from "@/lib/sportybet/markets";
 import { sameTeam } from "@/lib/sportybet/names";
 import { sportyTournamentId } from "@/lib/sportybet/tournaments";
 
@@ -117,7 +117,7 @@ export async function POST(request: Request) {
     const league = LEAGUES.find((item) => item.id === leagueId);
     if (!league) continue;
     try {
-      const response = await fetch(pinnacleOddsUrl(league.oddsApiKey, apiKey), { cache: "no-store" });
+      const response = await fetch(pinnacleOddsUrl(league.oddsApiKey, apiKey, "h2h,totals"), { cache: "no-store" });
       calls += 1;
       const next = readOddsCredits(response.headers);
       credits = {
@@ -153,26 +153,7 @@ export async function POST(request: Request) {
         const pin = (sharp.get(row.leagueId) ?? []).find((item) => sameFixture(item, row));
         if (!pin) continue;
         const markets = await fetchEventMarkets(row.eventId);
-        const offers = legsFromEvent(markets, ["1x2", "dc"]);
-        const sporty: Sheet = {};
-        const dc: Partial<Record<DcKey, PriceAt>> = {};
-        for (const offer of offers) {
-          if (offer.marketKey === "1x2") {
-            const side = offer.outcomeId === "1" ? "home" : offer.outcomeId === "2" ? "draw" : offer.outcomeId === "3" ? "away" : null;
-            if (side) sporty[side] = { odds: offer.odds, marketId: offer.marketId, outcomeId: offer.outcomeId };
-          } else if (offer.marketKey === "dc") {
-            const key = offer.outcomeId === "9" ? "1X" : offer.outcomeId === "11" ? "X2" : offer.outcomeId === "10" ? "12" : null;
-            if (key) dc[key] = { odds: offer.odds, marketId: offer.marketId, outcomeId: offer.outcomeId };
-          }
-        }
-        const pinnacle = sheetFromPinnacle(pin);
-        const covers = [
-          bestPriceCover([
-            { book: "SportyBet", sheet: sporty },
-            { book: "Pinnacle", sheet: pinnacle },
-          ]),
-          ...doubleChanceCovers(dc, pinnacle),
-        ].filter((cover): cover is Cover => cover !== null);
+        const covers = footballCovers(footballPrices(markets), pin);
         if (covers.length === 0) continue;
 
         let best: { cover: Cover; bookPct: string; margin: string; arb: boolean; legs: ArbLegOut[] } | null = null;
