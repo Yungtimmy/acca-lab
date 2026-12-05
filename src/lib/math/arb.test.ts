@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { quoteArb } from "./arb";
+import { nearestGap, quoteArb } from "./arb";
 
 describe("quoteArb", () => {
   it("splits a two-way cover so both outcomes return the same", () => {
@@ -49,6 +49,36 @@ describe("quoteArb", () => {
     expect(quote.margin.isNeg()).toBe(true);
     expect(Number(quote.bookPct.mul(100).toFixed(2))).toBeCloseTo(105.34, 2);
     expect(Number(quote.margin.mul(100).toFixed(2))).toBeCloseTo(-5.07, 2);
+  });
+
+  it("names the one price that would turn a losing cover into a gap", () => {
+    const hint = nearestGap([
+      { book: "SportyBet", pick: "Home", odds: "1.85" },
+      { book: "Pinnacle", pick: "Away", odds: "1.95" },
+    ]);
+    expect(hint).not.toBeNull();
+    // 1/1.95 is held, so home may take 1 − 0.512821 = 0.487179, i.e. 2.052632.
+    expect(hint?.pick).toBe("Home");
+    expect(hint?.book).toBe("SportyBet");
+    expect(hint?.needed).toBe("2.06");
+    expect(Number(hint?.movePct.mul(100).toFixed(2))).toBeCloseTo(10.95, 2);
+  });
+
+  it("has no nearest gap to name once the cover already pays, or when no one price could fix it", () => {
+    expect(
+      nearestGap([
+        { book: "SportyBet", pick: "Home", odds: "2.10" },
+        { book: "Pinnacle", pick: "Away", odds: "2.05" },
+      ]),
+    ).toBeNull();
+    // Each way reads 50%, so the other two legs already add up to 100%.
+    expect(
+      nearestGap([
+        { book: "a", pick: "A", odds: "2.00" },
+        { book: "b", pick: "B", odds: "2.00" },
+        { book: "c", pick: "C", odds: "2.00" },
+      ]),
+    ).toBeNull();
   });
 
   it("refuses a price of 1 or less and a bankroll of zero", () => {
