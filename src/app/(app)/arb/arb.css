@@ -1,0 +1,17 @@
+.arb-page .arbs { gap: 12px; }
+.arb-page .arb-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.arb-page .arb-head b { font-weight: 500; font-size: 16px; }
+.arb-page .arb-head .note { margin-top: 2px; }
+.arb-page .arb-gap { text-align: right; flex: none; }
+.arb-page .arb-gap b { display: block; font-family: var(--font-mono), "IBM Plex Mono", ui-monospace, monospace; font-size: 20px; color: var(--neg); }
+.arb-page .arb-gap.on b { color: var(--pos); }
+.arb-page .arb-gap span { display: block; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--t3); }
+.arb-page .arb-legs { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.arb-page .arb-leg { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.arb-page .arb-pick { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.arb-page .arb-pick b { font-weight: 500; font-size: 14px; }
+.arb-page .arb-money { display: flex; flex-direction: column; align-items: flex-end; flex: none; }
+.arb-page .arb-money .mono { font-size: 14px; }
+.arb-page .arb-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.arb-page .arb-codes { display: flex; flex-direction: column; gap: 8px; }
+.arb-page .arb-code .meta { margin: 0; }

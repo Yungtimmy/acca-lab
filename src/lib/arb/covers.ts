@@ -1,0 +1,83 @@
+import { D } from "@/lib/math/decimal";
+
+export type Side = "home" | "draw" | "away";
+export type ArbBook = "SportyBet" | "Pinnacle";
+
+/** A price, with the SportyBet ids needed to turn it into a share code. */
+export type PriceAt = { odds: string; marketId?: string; outcomeId?: string };
+export type Sheet = Partial<Record<Side, PriceAt>>;
+
+export type CoverLeg = {
+  book: ArbBook;
+  pick: string;
+  odds: string;
+  marketId?: string;
+  outcomeId?: string;
+};
+
+export type Cover = {
+  key: string;
+  label: string;
+  legs: CoverLeg[];
+};
+
+export const SIDE_LABEL: Record<Side, string> = { home: "Home", draw: "Draw", away: "Away" };
+
+const DC_SIDES = [
+  { key: "1X", label: "Home or draw", opposite: "away" },
+  { key: "X2", label: "Draw or away", opposite: "home" },
+  { key: "12", label: "Home or away", opposite: "draw" },
+] as const;
+
+export type DcKey = (typeof DC_SIDES)[number]["key"];
+
+/** Keeps every outcome, at whichever book has the better price. Null if a side is missing. */
+export function bestPriceCover(books: Array<{ book: ArbBook; sheet: Sheet }>): Cover | null {
+  const legs: CoverLeg[] = [];
+  for (const side of ["home", "draw", "away"] as const) {
+    let best: CoverLeg | null = null;
+    for (const entry of books) {
+      const price = entry.sheet[side];
+      if (!price || !(Number(price.odds) > 1)) continue;
+      if (!best || D(price.odds).gt(D(best.odds))) {
+        best = {
+          book: entry.book,
+          pick: SIDE_LABEL[side],
+          odds: price.odds,
+          marketId: price.marketId,
+          outcomeId: price.outcomeId,
+        };
+      }
+    }
+    if (!best) return null;
+    legs.push(best);
+  }
+  const booksUsed = [...new Set(legs.map((leg) => leg.book))];
+  return {
+    key: "1x2",
+    label: booksUsed.length === 1 ? `1X2 at ${booksUsed[0]}` : "Best 1X2 price across both books",
+    legs,
+  };
+}
+
+/**
+ * A double chance on SportyBet against the one Pinnacle price that loses on
+ * every other result. Two legs, both single bets, and together they cover the match.
+ */
+export function doubleChanceCovers(dc: Partial<Record<DcKey, PriceAt>>, pinnacle: Sheet): Cover[] {
+  const covers: Cover[] = [];
+  for (const side of DC_SIDES) {
+    const sporty = dc[side.key];
+    const fallback = pinnacle[side.opposite];
+    if (!sporty || !fallback || !(Number(sporty.odds) > 1) || !(Number(fallback.odds) > 1)) continue;
+    covers.push({
+      key: `dc-${side.key}`,
+      label: `SportyBet ${side.label.toLowerCase()} v Pinnacle ${SIDE_LABEL[side.opposite].toLowerCase()}`,
+      legs: [
+        { book: "SportyBet", pick: side.label, odds: sporty.odds, marketId: sporty.marketId, outcomeId: sporty.outcomeId },
+        { book: "Pinnacle", pick: SIDE_LABEL[side.opposite], odds: fallback.odds },
+      ],
+    });
+  }
+  return covers;
+}
