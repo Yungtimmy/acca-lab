@@ -1,3 +1,4 @@
+import { isBasketballShare } from "./basketball-markets";
 import { sportyHeaders } from "./catalog";
 import { isAllowedShare } from "./markets";
 import {
@@ -76,6 +77,6 @@ function oneSelection(row: unknown): ShareSelection | null {
   const marketId = typeof record.marketId === "string" ? record.marketId : "";
   const outcomeId = typeof record.outcomeId === "string" ? record.outcomeId : "";
   const specifier = record.specifier === null || record.specifier === undefined || record.specifier === "" ? null : String(record.specifier);
-  if (!isAllowedShare(marketId, outcomeId, specifier)) return null;
+  if (!isAllowedShare(marketId, outcomeId, specifier) && !isBasketballShare(marketId, outcomeId, specifier)) return null;
   return { eventId, marketId, outcomeId, specifier };
 }
