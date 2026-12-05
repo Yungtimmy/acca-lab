@@ -271,7 +271,7 @@ export function ArbView() {
                   </div>
                   <div className="arb-foot">
                     <span className="note">
-                      Book {Number(Number(opportunity.bookPct) * 100).toFixed(2)}% · {formatNgn(bankrollValue(bankroll))} staked
+                      Book {Number(Number(opportunity.bookPct) * 100).toFixed(2)}% · {cashLine(opportunity, bankroll)}
                     </span>
                     <button type="button" className="btn sm" onClick={() => copy(slipText(opportunity))}>
                       Copy picks
@@ -325,6 +325,11 @@ export function ArbView() {
       {scan?.oddsError ? <p className="note">{scan.oddsError}</p> : null}
       {note ? <p className="note">{note}</p> : null}
       <p className="note">
+        The percentage is the gap on the whole stake. Only a card marked “gap” comes back above what you put in; a card
+        marked “no gap” loses that share whatever the result. 1% on ₦10,000 is ₦100, so anything under 1% is usually gone
+        by the time both bets are on.
+      </p>
+      <p className="note">
         Football, basketball, boxing and MMA. Wrestling is not priced by either feed, so it can’t be listed here.
       </p>
       <p className="note">
@@ -347,6 +352,15 @@ function summary(scan: Scan, gaps: number): string {
   bits.push(gaps === 1 ? "1 gap" : `${gaps} gaps`);
   if (scan.credits?.remaining != null) bits.push(`${scan.credits.remaining} calls left`);
   return bits.join(" · ");
+}
+
+function cashLine(opportunity: Opportunity, bankroll: string): string {
+  const total = Number(bankrollValue(bankroll));
+  const back = total / Number(opportunity.bookPct);
+  const diff = back - total;
+  return diff >= 0
+    ? `${formatNgn(back.toFixed(2))} back · locks in ${formatNgn(diff.toFixed(2))}`
+    : `${formatNgn(back.toFixed(2))} back · loses ${formatNgn(Math.abs(diff).toFixed(2))}`;
 }
 
 function ticketKey(opportunity: Opportunity, leg: ArbLeg): string {
