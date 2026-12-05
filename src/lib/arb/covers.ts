@@ -4,7 +4,7 @@ export type Side = "home" | "draw" | "away";
 export type ArbBook = "SportyBet" | "Pinnacle";
 
 /** A price, with the SportyBet ids needed to turn it into a share code. */
-export type PriceAt = { odds: string; marketId?: string; outcomeId?: string };
+export type PriceAt = { odds: string; marketId?: string; outcomeId?: string; specifier?: string | null };
 export type Sheet = Partial<Record<Side, PriceAt>>;
 
 export type CoverLeg = {
@@ -13,6 +13,7 @@ export type CoverLeg = {
   odds: string;
   marketId?: string;
   outcomeId?: string;
+  specifier?: string | null;
 };
 
 export type Cover = {
@@ -46,6 +47,7 @@ export function bestPriceCover(books: Array<{ book: ArbBook; sheet: Sheet }>): C
           odds: price.odds,
           marketId: price.marketId,
           outcomeId: price.outcomeId,
+          ...(price.specifier ? { specifier: price.specifier } : {}),
         };
       }
     }
@@ -74,10 +76,52 @@ export function doubleChanceCovers(dc: Partial<Record<DcKey, PriceAt>>, pinnacle
       key: `dc-${side.key}`,
       label: `SportyBet ${side.label.toLowerCase()} v Pinnacle ${SIDE_LABEL[side.opposite].toLowerCase()}`,
       legs: [
-        { book: "SportyBet", pick: side.label, odds: sporty.odds, marketId: sporty.marketId, outcomeId: sporty.outcomeId },
+        {
+          book: "SportyBet",
+          pick: side.label,
+          odds: sporty.odds,
+          marketId: sporty.marketId,
+          outcomeId: sporty.outcomeId,
+          ...(sporty.specifier ? { specifier: sporty.specifier } : {}),
+        },
         { book: "Pinnacle", pick: SIDE_LABEL[side.opposite], odds: fallback.odds },
       ],
     });
   }
   return covers;
+}
+
+export type PairSide = {
+  pick: string;
+  /** Every price for this side, at whichever book lists it. */
+  prices: Array<{ book: ArbBook; price: PriceAt }>;
+};
+
+/**
+ * A two-way market covered at the best price for each side. Used by basketball:
+ * the winner, and each full-game total line both books quote. Null if a side is unpriced.
+ */
+export function bestPairCover(key: string, label: string, sides: PairSide[]): Cover | null {
+  if (sides.length < 2) return null;
+  const legs: CoverLeg[] = [];
+  for (const side of sides) {
+    let best: CoverLeg | null = null;
+    for (const entry of side.prices) {
+      const price = entry.price;
+      if (!price || !(Number(price.odds) > 1)) continue;
+      if (!best || D(price.odds).gt(D(best.odds))) {
+        best = {
+          book: entry.book,
+          pick: side.pick,
+          odds: price.odds,
+          marketId: price.marketId,
+          outcomeId: price.outcomeId,
+          ...(price.specifier ? { specifier: price.specifier } : {}),
+        };
+      }
+    }
+    if (!best) return null;
+    legs.push(best);
+  }
+  return { key, label, legs };
 }

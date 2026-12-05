@@ -236,3 +236,50 @@ export async function fetchLeagueEvents(
   await Promise.all(Array.from({ length: workers }, () => worker()));
   return { events, blocked };
 }
+
+export type SportListedEvent = ListedEvent & { tournament: string };
+
+/** Fixture list for a whole sport, across every league SportyBet groups under it. */
+export function sportUpcomingUrl(sportId: string, page: number): string {
+  if (!/^sr:sport:\d+$/.test(sportId)) throw new Error("SportyBet catalogue needs a sport id");
+  const url = new URL(`${SPORTY_API}/factsCenter/pcUpcomingEvents`);
+  url.searchParams.set("sportId", sportId);
+  url.searchParams.set("marketId", "1");
+  url.searchParams.set("pageSize", String(PAGE_SIZE));
+  url.searchParams.set("pageNum", String(page));
+  return url.toString();
+}
+
+export function parseSportListed(payload: unknown, sportId: string): SportListedEvent[] {
+  const body = payload as { bizCode?: number; data?: { tournaments?: RawTournament[] } };
+  if (!body || body.bizCode !== 10000) return [];
+  const events: SportListedEvent[] = [];
+  for (const tour of body.data?.tournaments ?? []) {
+    for (const event of tour.events ?? []) {
+      if (!event.eventId?.startsWith("sr:match:") || !event.homeTeamName || !event.awayTeamName) continue;
+      if (event.status !== undefined && String(event.status) !== "0") continue;
+      if (event.matchStatus && event.matchStatus !== "Not start") continue;
+      const kickoffMs = Number(event.estimateStartTime);
+      if (!Number.isFinite(kickoffMs) || kickoffMs < Date.now() - 2 * 60 * 1000) continue;
+      events.push({
+        eventId: event.eventId,
+        tournamentId: tour.id || sportId,
+        tournament: tour.name || "",
+        home: event.homeTeamName,
+        away: event.awayTeamName,
+        kickoffMs,
+      });
+    }
+  }
+  return events;
+}
+
+export async function fetchSportListed(sportId: string, fetchImpl: typeof fetch = fetch): Promise<SportListedEvent[]> {
+  const response = await fetchImpl(sportUpcomingUrl(sportId, 1), {
+    headers: sportyHeaders(),
+    cache: "no-store",
+    credentials: "omit",
+  });
+  if (!response.ok) throw new SportyHttpError(response.status);
+  return parseSportListed(await response.json(), sportId);
+}
