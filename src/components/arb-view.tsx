@@ -13,6 +13,7 @@ type ArbLeg = {
   returns: string;
   marketId?: string;
   outcomeId?: string;
+  specifier?: string | null;
 };
 
 type Opportunity = {
@@ -30,6 +31,7 @@ type Opportunity = {
 
 type Scan = {
   ok: boolean;
+  sport?: string;
   error?: string | null;
   message?: string | null;
   blocked?: boolean;
@@ -49,6 +51,7 @@ export function ArbView() {
   const lastDay = shiftDate(today, 7);
   const [fromDate, setFromDate] = useState(today);
   const [toDate, setToDate] = useState(today);
+  const [sport, setSport] = useState<"basketball" | "football">("basketball");
   const [bankroll, setBankroll] = useState("10,000");
   const [onlyGaps, setOnlyGaps] = useState(true);
   const [pending, setPending] = useState(false);
@@ -78,10 +81,10 @@ export function ArbView() {
     setScan(null);
     setTickets({});
     try {
-      const response = await fetch("/api/arb", {
+      const response = await fetch(sport === "basketball" ? "/api/arb/basketball" : "/api/arb", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ bankroll, fromDate, toDate }),
+        body: JSON.stringify({ sport, bankroll, fromDate, toDate }),
       });
       const payload = ((await response.json().catch(() => null)) as Scan | null) ?? {
         ok: false,
@@ -105,7 +108,7 @@ export function ArbView() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           selections: [
-            { eventId: opportunity.eventId, marketId: leg.marketId, outcomeId: leg.outcomeId, specifier: null },
+            { eventId: opportunity.eventId, marketId: leg.marketId, outcomeId: leg.outcomeId, specifier: leg.specifier ?? null },
           ],
         }),
       });
@@ -142,6 +145,21 @@ export function ArbView() {
 
       <section>
         <h2>Scan</h2>
+        <div className="chips" aria-label="Sport">
+          {(["basketball", "football"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={sport === id ? "chip on" : "chip"}
+              onClick={() => {
+                setSport(id);
+                setScan(null);
+              }}
+            >
+              {id === "basketball" ? "Basketball" : "Football"}
+            </button>
+          ))}
+        </div>
         <div className="field">
           <label>Match dates</label>
           <div className="pair">
@@ -208,7 +226,7 @@ export function ArbView() {
           {shown.length === 0 ? (
             <p className="note">
               {opportunities.length === 0
-                ? "No fixture matched a Pinnacle line, so there is nothing to compare."
+                ? scan.message ?? "No fixture matched a Pinnacle line, so there is nothing to compare."
                 : "No gap in these matches. Switch to Every match to see how close they came."}
             </p>
           ) : null}
@@ -306,6 +324,9 @@ export function ArbView() {
 
       {scan?.oddsError ? <p className="note">{scan.oddsError}</p> : null}
       {note ? <p className="note">{note}</p> : null}
+      <p className="note">
+        Football and basketball only. Wrestling is not priced by either feed, so it can’t be listed here.
+      </p>
       <p className="note">
         Pinnacle prices can be a minute or two behind. Check the price on the book before you stake, and expect the gap to
         close if either side moves. A voided leg leaves the other side uncovered.
