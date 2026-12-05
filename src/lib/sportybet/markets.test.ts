@@ -21,6 +21,10 @@ const SAMPLE = [
   { id: "11", status: 0, specifier: null, desc: "Draw No Bet", outcomes: [
     { id: "4", desc: "Home", odds: "2.40", isActive: 1 },
   ]},
+  { id: "60020", status: 0, desc: "Any Team To Score 3 or More Goals in a Row", outcomes: [
+    { id: "74", desc: "Yes", odds: "3.47", isActive: 1 },
+    { id: "76", desc: "No", odds: "1.31", isActive: 1 },
+  ]},
 ];
 
 describe("SportyBet market mapping", () => {
@@ -50,6 +54,17 @@ describe("SportyBet market mapping", () => {
     expect(legs[2].outcomeId).toBe("sr:exact_goals:6+:70");
   });
 
+  it("reads the 3+ goals streak market and keeps the No side", () => {
+    const offers = legsFromEvent(SAMPLE, ["streak3"]);
+    expect(offers.map((offer) => [offer.marketId, offer.outcomeId, offer.specifier, offer.odds])).toEqual([
+      ["60020", "74", null, "3.47"],
+      ["60020", "76", null, "1.31"],
+    ]);
+    const no = BUILD_OUTCOMES.find((outcome) => outcome.id === "streak3-76");
+    expect(filterOffers(offers, [no!]).map((offer) => offer.outcomeId)).toEqual(["76"]);
+    expect(isAllowedShare("60020", "76", null)).toBe(true);
+  });
+
   it("keeps a ticked side and drops the other side of the same line", () => {
     const offers = legsFromEvent(
       [{ id: "18", status: 0, specifier: "total=1.5", outcomes: [
@@ -67,12 +82,11 @@ describe("SportyBet market mapping", () => {
     const labels = BUILD_OUTCOMES.map((outcome) => outcome.label);
     expect(labels).not.toContain("Over 7.5");
     expect(labels).toContain("Over 8.5");
-    expect(labels).toContain("Asian −1");
     expect(labels).toContain("HT/FT 1/1");
+    expect(labels).toContain("No team scores 3+ in a row");
     expect(BUILD_TABS.find((tab) => tab.id === "corners")?.modeled).toBe(false);
     expect(BUILD_TABS.find((tab) => tab.id === "goals")?.modeled).toBe(true);
-    const asian = BUILD_OUTCOMES.find((outcome) => outcome.label === "Asian +1");
-    expect(isAllowedShare("16", asian!.outcomeId, `hcp=${asian!.line}`)).toBe(true);
+    expect(BUILD_TABS.some((tab) => tab.id === "handicap")).toBe(false);
     expect(isAllowedShare("47", "418", null)).toBe(true);
   });
 
