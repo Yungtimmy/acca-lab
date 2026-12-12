@@ -3,8 +3,12 @@ import { MAX_LEGS_PER_LEAGUE, PREFERRED_HIGH, PREFERRED_LOW } from "./gates";
 
 /** Combined SportyBet odds may sit up to 10% above the target. */
 export const ODDS_BAND = 0.1;
-export const DEFAULT_MAX_LEGS = 6;
-export const MAX_LEGS_CAP = 15;
+/**
+ * Leg count the per-match price window is sized for. It only steers which side of
+ * a match is offered to the search; it is not a cap on how many legs a slip gets.
+ */
+export const REFERENCE_LEGS = 6;
+/** Matches handed to the exact search. Two halves of 2^10 subsets stay fast. */
 const SEARCH_CAP = 20;
 
 export type OutcomeQuote = {
@@ -75,6 +79,7 @@ type Half = {
  * One outcome per match. Among slips that clear the target, take the fewest legs,
  * then the highest combined fair chance. Prices from 1.30 to 1.60 win a tie,
  * and kickoffs are spread when the chance is the same. At most two legs share a league.
+ * There is no cap on the number of legs unless the caller passes maxLegs.
  */
 export function optimizeSlip(
   matches: OptimizeMatch[],
@@ -82,7 +87,7 @@ export function optimizeSlip(
 ): OptimizeResult {
   const target = D(input.targetOdds);
   if (target.lte(1)) return emptyResult();
-  const maxLegs = clampLegs(input.maxLegs);
+  const maxLegs = legLimit(input.maxLegs);
   const minSharp = input.minSharp ?? 0;
   const onePerMatch = input.onePerMatch !== false;
   const hi = target.mul(new Decimal(1).plus(ODDS_BAND));
@@ -147,7 +152,7 @@ function bestSide(match: OptimizeMatch, target: Decimal, maxLegs: number, minSha
     });
   }
   if (valid.length === 0) return null;
-  const needed = Math.pow(Number(target.toString()), 1 / maxLegs);
+  const needed = Math.pow(Number(target.toString()), 1 / Math.min(maxLegs, REFERENCE_LEGS));
   const low = needed * 0.75;
   const high = Math.max(needed * 2.2, 1.8);
   const useful = valid.filter((item) => item.odds >= low && item.odds <= high);
@@ -257,12 +262,21 @@ function search(
   const rightItems = items.slice(mid);
   const lefts = enumerate(leftItems, maxLegs);
   const rights = enumerate(rightItems, maxLegs);
+  const leagues = leagueIndex(items);
+  const leftLeagues = lefts.map((half) => leagueCounts(leftItems, half.mask, leagues));
+  const rightLeagues = rights.map((half) => leagueCounts(rightItems, half.mask, leagues));
   let best: { left: Half; right: Half; score: Half } | null = null;
-  for (const left of lefts) {
-    for (const right of rights) {
+  for (let li = 0; li < lefts.length; li += 1) {
+    const left = lefts[li];
+    const leftCounts = leftLeagues[li];
+    if (leftCounts === null) continue;
+    for (let ri = 0; ri < rights.length; ri += 1) {
+      const right = rights[ri];
+      const rightCounts = rightLeagues[ri];
+      if (rightCounts === null) continue;
       const count = left.count + right.count;
       if (count === 0 || count > maxLegs) continue;
-      if (!leagueOk(leftItems, left.mask, rightItems, right.mask)) continue;
+      if (!leagueOk(leftCounts, rightCounts)) continue;
       const logOdds = left.logOdds + right.logOdds;
       if (!rule.accept(logOdds)) continue;
       const score: Half = {
@@ -287,13 +301,30 @@ function search(
   return { items: [...masked(leftItems, best.left.mask), ...masked(rightItems, best.right.mask)] };
 }
 
-function leagueOk(leftItems: Item[], leftMask: number, rightItems: Item[], rightMask: number): boolean {
-  const counts = new Map<string, number>();
-  for (const item of [...masked(leftItems, leftMask), ...masked(rightItems, rightMask)]) {
-    if (!item.leagueId) continue;
-    const next = (counts.get(item.leagueId) ?? 0) + 1;
-    if (next > MAX_LEGS_PER_LEAGUE) return false;
-    counts.set(item.leagueId, next);
+function leagueIndex(items: Item[]): Map<string, number> {
+  const index = new Map<string, number>();
+  for (const item of items) {
+    if (item.leagueId && !index.has(item.leagueId)) index.set(item.leagueId, index.size);
+  }
+  return index;
+}
+
+/** Legs per league in one half, or null when that half alone breaks the league cap. */
+function leagueCounts(items: Item[], mask: number, leagues: Map<string, number>): Uint8Array | null {
+  const counts = new Uint8Array(leagues.size);
+  for (let index = 0; index < items.length; index += 1) {
+    if ((mask & (1 << index)) === 0) continue;
+    const slot = leagues.get(items[index].leagueId);
+    if (slot === undefined) continue;
+    counts[slot] += 1;
+    if (counts[slot] > MAX_LEGS_PER_LEAGUE) return null;
+  }
+  return counts;
+}
+
+function leagueOk(left: Uint8Array, right: Uint8Array): boolean {
+  for (let slot = 0; slot < left.length; slot += 1) {
+    if (left[slot] + right[slot] > MAX_LEGS_PER_LEAGUE) return false;
   }
   return true;
 }
@@ -352,9 +383,10 @@ function priceLegs(items: Item[], target: Decimal, hi: Decimal): OptimizeResult 
   };
 }
 
-function clampLegs(maxLegs: number | null | undefined): number {
-  if (maxLegs === null || maxLegs === undefined || !Number.isFinite(maxLegs)) return DEFAULT_MAX_LEGS;
-  return Math.max(1, Math.min(MAX_LEGS_CAP, Math.floor(maxLegs)));
+/** No limit unless the caller asks for one. The search pool (at most SEARCH_CAP matches) is the only bound. */
+function legLimit(maxLegs: number | null | undefined): number {
+  if (maxLegs === null || maxLegs === undefined || !Number.isFinite(maxLegs) || maxLegs < 1) return Number.POSITIVE_INFINITY;
+  return Math.floor(maxLegs);
 }
 
 function emptyResult(): OptimizeResult {

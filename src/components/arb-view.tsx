@@ -206,7 +206,7 @@ export function ArbView() {
         </div>
         <div className="chips" aria-label="Filter">
           <button type="button" className={onlyGaps ? "chip on" : "chip"} onClick={() => setOnlyGaps(true)}>
-            Only gaps
+            Only 5%+ arbs
           </button>
           <button type="button" className={onlyGaps ? "chip" : "chip on"} onClick={() => setOnlyGaps(false)}>
             Every match
@@ -228,7 +228,7 @@ export function ArbView() {
             <p className="note">
               {opportunities.length === 0
                 ? scan.message ?? "No fixture matched a Pinnacle line, so there is nothing to compare."
-                : "No gap in these matches. Switch to Every match to see how close they came."}
+                : "No arb above 5% in these matches. Switch to Every match to see how close they came."}
             </p>
           ) : null}
           <div className="stack arbs">
@@ -252,10 +252,10 @@ export function ArbView() {
                     </div>
                     <div className={opportunity.arb ? "arb-gap on" : "arb-gap"}>
                       <b>
-                        {margin > 0 ? "+" : "−"}
-                        {Math.abs(margin).toFixed(2)}%
+                        {margin >= 0 ? "+" : "−"}
+                        {Math.abs(margin * 100).toFixed(2)}%
                       </b>
-                      <span>{opportunity.arb ? "gap" : "no gap"}</span>
+                      <span>{opportunity.arb ? "arb 5%+" : "under 5%"}</span>
                     </div>
                   </div>
                   <div className="arb-legs">
@@ -330,9 +330,9 @@ export function ArbView() {
       {scan?.oddsError ? <p className="note">{scan.oddsError}</p> : null}
       {note ? <p className="note">{note}</p> : null}
       <p className="note">
-        The percentage is the gap on the whole stake. Only a card marked “gap” comes back above what you put in; a card
-        marked “no gap” loses that share whatever the result, and names the single price that has to move to turn it into a
-        gap. 1% on ₦10,000 is ₦100, so anything under 1% is usually gone by the time both bets are on.
+        The percentage is the guaranteed return on the whole stake: 1 ÷ (sum of 1/odds) − 1. Only a cover that returns more
+        than 5% is marked “arb 5%+”. A card marked “under 5%” either returns less than that or loses that share whatever the
+        result, and names the single price that has to move to take it above 5%. 5% on ₦10,000 is ₦500.
       </p>
       <p className="note">
         Football, basketball, boxing and MMA. Wrestling is not priced by either feed, so it can’t be listed here.
@@ -354,7 +354,7 @@ function scanUrl(sport: "basketball" | "football" | "combat"): string {
 
 function summary(scan: Scan, gaps: number): string {
   const bits = [`${scan.matched ?? 0} of ${scan.listed ?? 0} matched Pinnacle`];
-  bits.push(gaps === 1 ? "1 gap" : `${gaps} gaps`);
+  bits.push(gaps === 1 ? "1 arb above 5%" : `${gaps} arbs above 5%`);
   if (scan.credits?.remaining != null) bits.push(`${scan.credits.remaining} calls left`);
   return bits.join(" · ");
 }

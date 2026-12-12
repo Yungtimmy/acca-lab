@@ -7,7 +7,8 @@ export function selectBuilderLegs(
   legs: BoardLeg[],
   opts: {
     targetOdds: string;
-    maxLegs: number;
+    /** Optional. Leave out to keep adding legs until the target is reached. */
+    maxLegs?: number | null;
     minSharp: string;
     maxOdds: string;
     today?: string;
@@ -39,7 +40,7 @@ export function selectBuilderLegs(
   const picked: BoardLeg[] = [];
   let combined = new Decimal(1);
   for (const leg of eligible) {
-    if (picked.length >= opts.maxLegs) break;
+    if (opts.maxLegs != null && picked.length >= opts.maxLegs) break;
     if (picked.length > 0 && combined.gte(target)) break;
     picked.push(leg);
     combined = combined.mul(opts.priceOf(leg)!);

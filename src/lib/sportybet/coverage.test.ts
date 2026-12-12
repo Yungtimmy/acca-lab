@@ -64,4 +64,11 @@ describe("build coverage", () => {
     expect(gates.kept).toBe(1);
     expect(gates.candidates).toBe(3);
   });
+
+  it("keeps every fixture when the cap is the whole list, sharp-matched first", () => {
+    const events = Array.from({ length: 30 }, (_, index) => ({ id: `e${index}`, leagueRank: index % 3 }));
+    const chosen = chooseFixtures(events, (event) => event.id === "e29", events.length);
+    expect(chosen).toHaveLength(30);
+    expect(chosen[0].id).toBe("e29");
+  });
 });
