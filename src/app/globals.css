@@ -104,7 +104,9 @@ header.top {
   font-variant-numeric: tabular-nums;
 }
 
-main { padding: 24px 20px 120px; }
+/* Clear the floating tab bar (64px tall, 16px or the safe area off the bottom) with room to spare. */
+main { padding: 24px 20px calc(120px + env(safe-area-inset-bottom)); }
+html { scroll-padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
 .stack { display: flex; flex-direction: column; gap: 32px; }
 .page { width: 100%; max-width: 720px; }
 .page.wide { max-width: none; }
@@ -656,6 +658,7 @@ nav.tabs a.on {
   .shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); align-items: start; }
   header.top { display: none; }
   main { padding: 32px 40px 48px; }
+  html { scroll-padding-bottom: 0; }
   .chips { margin: 0; padding: 0; }
   nav.tabs {
     position: sticky;

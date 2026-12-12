@@ -10,14 +10,22 @@ import { MAX_LEGS_PER_LEAGUE, reviewCandidate, sideOf } from "@/lib/sportybet/ga
 import { leagueTrust } from "@/lib/sportybet/league-trust";
 import { sameTeam } from "@/lib/sportybet/names";
 import { filterOffers, findBuildOutcome, legsFromEvent, marketByKey, tabForOutcome, type BuildOutcome, type LineChoice, type MarketKey, type Offer } from "@/lib/sportybet/markets";
-import { DEFAULT_MAX_LEGS, MAX_LEGS_CAP, optimizeSlip } from "@/lib/sportybet/optimize";
+import { optimizeSlip } from "@/lib/sportybet/optimize";
 import { recordBuildSlip } from "@/lib/sportybet/results";
 import { slipText } from "@/lib/sportybet/share";
 import { sportyTournamentId } from "@/lib/sportybet/tournaments";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
-const EVENT_CAP = 12;
+/**
+ * Every fixture in the date range is priced, sharp-matched ones first. This used to stop
+ * at 12 fixtures, which after the value and draw gates often left one usable match,
+ * so the slip came back with a single leg well short of the target.
+ * The budget only stops a very wide date range from running past the function limit.
+ */
+const PRICE_BUDGET_MS = 40_000;
+const PRICE_WORKERS = 6;
 
 const RANK: Record<string, number> = { lower: 0, top: 1, europe: 2 };
 
@@ -44,8 +52,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Set a target above 1." }, { status: 400 });
   }
   if (body?.maxLegs !== null && body?.maxLegs !== undefined) {
-    if (typeof body.maxLegs !== "number" || !Number.isInteger(body.maxLegs) || body.maxLegs < 1 || body.maxLegs > MAX_LEGS_CAP) {
-      return NextResponse.json({ ok: false, error: "Max legs should be a whole number from 1 to 15." }, { status: 400 });
+    if (typeof body.maxLegs !== "number" || !Number.isInteger(body.maxLegs) || body.maxLegs < 1) {
+      return NextResponse.json({ ok: false, error: "Max legs should be a whole number of 1 or more, or left out." }, { status: 400 });
     }
   }
   const fromDate = body?.fromDate ?? "";
@@ -76,7 +84,7 @@ export async function POST(request: Request) {
     }
   }
   const sharp = await sharpIndex();
-  const listed = chooseFixtures(inRange, (event) => sharp.some((row) => sameFixture(row, event)), EVENT_CAP);
+  const listed = chooseFixtures(inRange, (event) => sharp.some((row) => sameFixture(row, event)), inRange.length);
   if (listed.length === 0) {
     return NextResponse.json({
       ok: false,
@@ -94,13 +102,16 @@ export async function POST(request: Request) {
   const tally = emptyTally();
   const prepared: Array<{ event: (typeof listed)[number]; offers: PricedOffer[] }> = [];
   let cursor = 0;
+  let priced = 0;
+  const deadline = Date.now() + PRICE_BUDGET_MS;
   async function worker() {
-    while (cursor < listed.length) {
+    while (cursor < listed.length && Date.now() < deadline) {
       const index = cursor;
       cursor += 1;
       const event = listed[index];
       try {
         const marketsOnEvent = await fetchEventMarkets(event.eventId);
+        priced += 1;
         const offers = acceptedOffers(filterOffers(legsFromEvent(marketsOnEvent, markets, lines), picks), event, sharp, markets, tally);
         if (offers.length) prepared.push({ event, offers });
       } catch (error) {
@@ -108,7 +119,7 @@ export async function POST(request: Request) {
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(3, listed.length) }, () => worker()));
+  await Promise.all(Array.from({ length: Math.min(PRICE_WORKERS, listed.length) }, () => worker()));
 
   const minSharp = body?.minSharp ?? 0;
   const floored = applyMinSharp(prepared, minSharp);
@@ -128,7 +139,7 @@ export async function POST(request: Request) {
         fair: offer.fair,
       })),
     })),
-    { targetOdds, maxLegs: body?.maxLegs ?? DEFAULT_MAX_LEGS, minSharp: floored.relaxed ? 0 : minSharp, onePerMatch: body?.onePerMatch !== false },
+    { targetOdds, maxLegs: body?.maxLegs ?? null, minSharp: floored.relaxed ? 0 : minSharp, onePerMatch: body?.onePerMatch !== false },
   );
   const byEvent = new Map(pool.map((item) => [item.event.eventId, item]));
   const legs = optimized.legs.flatMap((leg) => {
@@ -183,7 +194,7 @@ export async function POST(request: Request) {
   const drops = {
     sharpFixtures: sharp.length,
     listed: inRange.length,
-    priced: listed.length,
+    priced,
     matched: listed.filter((event) => sharp.some((row) => sameFixture(row, event))).length,
     rows: dropRows({
       gates: tally,
@@ -194,7 +205,7 @@ export async function POST(request: Request) {
         pool.map((item) => selectedIds.has(item.event.eventId)),
         MAX_LEGS_PER_LEAGUE,
       ),
-      eventCap: Math.max(0, inRange.length - listed.length),
+      eventCap: Math.max(0, inRange.length - priced),
     }),
   };
   return NextResponse.json({

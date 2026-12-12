@@ -86,4 +86,49 @@ describe("optimizeSlip", () => {
     expect(championship.length).toBeLessThanOrEqual(2);
     expect(result.legs.some((leg) => leg.matchId === "e1")).toBe(true);
   });
+
+  it("has no max legs by default and keeps adding games until the target is met", () => {
+    // Each game is 1.40, so a target of 10 needs 7 legs (1.40^7 = 10.54). The old default cap of 6 stopped at 7.53.
+    const games = Array.from({ length: 10 }, (_, index): OptimizeMatch => ({
+      matchId: `g${index}`,
+      outcomes: [{ side: "1X", sharpP: "0.75", odds: "1.40", leagueId: `l${index}` }],
+    }));
+    const result = optimizeSlip(games, { targetOdds: "10" });
+    expect(result.targetMet).toBe(true);
+    expect(result.legs).toHaveLength(7);
+    expect(new Decimal(result.combinedOdds!).gte("10")).toBe(true);
+    expect(new Set(result.legs.map((leg) => leg.matchId)).size).toBe(7);
+  });
+
+  it("does not stop at one game when more eligible games exist", () => {
+    const games = Array.from({ length: 12 }, (_, index): OptimizeMatch => ({
+      matchId: `m${index}`,
+      outcomes: [{ side: "1X", sharpP: "0.72", odds: "1.45", leagueId: `l${index % 6}` }],
+    }));
+    const result = optimizeSlip(games, { targetOdds: "20", maxLegs: null });
+    expect(result.legs.length).toBeGreaterThan(1);
+    expect(result.targetMet).toBe(true);
+  });
+
+  it("returns every usable game when the target is out of reach, not one", () => {
+    const games = Array.from({ length: 5 }, (_, index): OptimizeMatch => ({
+      matchId: `s${index}`,
+      outcomes: [{ side: "1X", sharpP: "0.75", odds: "1.30", leagueId: `l${index}` }],
+    }));
+    const result = optimizeSlip(games, { targetOdds: "50" });
+    expect(result.targetMet).toBe(false);
+    expect(result.legs).toHaveLength(5);
+  });
+
+  it("searches a full 20-match pool with no leg cap quickly", () => {
+    const games = Array.from({ length: 30 }, (_, index): OptimizeMatch => ({
+      matchId: `p${index}`,
+      outcomes: [{ side: "1X", sharpP: "0.74", odds: (1.3 + (index % 7) * 0.05).toFixed(2), leagueId: `l${index % 9}` }],
+    }));
+    const started = performance.now();
+    const result = optimizeSlip(games, { targetOdds: "100" });
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(result.targetMet).toBe(true);
+    expect(result.legs.length).toBeGreaterThan(6);
+  });
 });

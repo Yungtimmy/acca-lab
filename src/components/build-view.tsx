@@ -57,7 +57,6 @@ export function BuildView() {
   const [tab, setTab] = useState(BUILD_TABS[1]?.id ?? BUILD_TABS[0].id);
   const [selected, setSelected] = useState<string[]>(() => BUILD_TABS.flatMap((group) => group.outcomes.filter((outcome) => outcome.on).map((outcome) => outcome.id)));
   const [target, setTarget] = useState("10");
-  const [maxLegs, setMaxLegs] = useState("6");
   const [minSharp, setMinSharp] = useState("60");
   const [pending, setPending] = useState(false);
   const [slip, setSlip] = useState<BuiltSlip | null>(null);
@@ -112,7 +111,6 @@ export function BuildView() {
         body: JSON.stringify({
           picks: chosen.map((outcome) => ({ marketKey: outcome.marketKey, outcomeId: outcome.outcomeId, line: outcome.line })),
           targetOdds: target,
-          maxLegs: Number(maxLegs) || 12,
           minSharp: Number(minSharp) > 0 ? Number(minSharp) / 100 : 0,
           onePerMatch: true,
           fromDate,
@@ -121,7 +119,7 @@ export function BuildView() {
       });
       const built = ((await response.json().catch(() => null)) as BuiltSlip | null) ?? { ok: false, error: "The builder didn't answer." };
       setSlip(built);
-      if (!response.ok || !built.ok || !built.legs?.length || !built.targetMet) return;
+      if (!response.ok || !built.ok || !built.legs?.length) return;
       const booked = await fetch("/api/sportybet/book", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -232,24 +230,13 @@ export function BuildView() {
             </button>
           </div>
         </div>
-        <div className="pair">
-          <div className="field">
-            <label>Max legs</label>
-            <div className="chips" aria-label="Max legs">
-              {["4", "5", "6"].map((value) => (
-                <button key={value} type="button" className={maxLegs === value ? "chip on" : "chip"} onClick={() => setMaxLegs(value)}>
-                  {value}
-                </button>
-              ))}
-            </div>
+        <div className="field">
+          <label htmlFor="min-sharp">Min sharp chance</label>
+          <div className="input">
+            <input id="min-sharp" inputMode="numeric" value={minSharp} onChange={(event) => setMinSharp(event.target.value.replace(/[^\d]/g, "").slice(0, 2))} />
+            <em>%</em>
           </div>
-          <div className="field">
-            <label htmlFor="min-sharp">Min sharp chance</label>
-            <div className="input">
-              <input id="min-sharp" inputMode="numeric" value={minSharp} onChange={(event) => setMinSharp(event.target.value.replace(/[^\d]/g, "").slice(0, 2))} />
-              <em>%</em>
-            </div>
-          </div>
+          <p className="note">No limit on legs. The builder keeps adding games until the slip reaches your target odds.</p>
         </div>
         <button type="button" className="btn" disabled={pending || chosen.length === 0} onClick={build}>
           {pending ? "Building…" : "Build slip"}
@@ -302,7 +289,12 @@ export function BuildView() {
             ) : modeledLegs.length > 0 ? (
               <p className="wn">The other legs have no sharp chance, so they are left out of this figure.</p>
             ) : null}
-            {slip?.targetMet === false ? <p className="note">{oddsLine(slip.combinedOdds, false, target)}</p> : null}
+            {slip?.targetMet === false ? (
+              <p className="note">
+                {oddsLine(slip.combinedOdds, false, target)}. Only {legs.length === 1 ? "1 game" : `${legs.length} games`} in these dates cleared the
+                gates, so the target can&apos;t be reached. Widen the dates, tick more markets or lower the min sharp chance.
+              </p>
+            ) : null}
           </div>
           <div className="card">
             {legs.map((leg, index) => (
